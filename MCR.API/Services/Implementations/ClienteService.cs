@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using MCR.API.Entities;
 using MCR.API.Models;
 using MCR.API.Repository;
@@ -10,10 +11,12 @@ namespace MCR.API.Services.Implementations
     public class ClienteService : IClienteService
     {
         private readonly DbContextMCR _context;
+        private readonly ILogger<ClienteService> _logger;
 
-        public ClienteService(DbContextMCR context)
+        public ClienteService(DbContextMCR context, ILogger<ClienteService> logger)
         {
             _context = context;
+            _logger = logger;
         }
 
         private ValidationResult Validar(ClienteEntity entity, bool isUpdate = false)
@@ -192,6 +195,7 @@ namespace MCR.API.Services.Implementations
             catch (Exception ex)
             {
                 await transaction.RollbackAsync();
+                _logger.LogError(ex, "Erro ao cadastrar cliente {CPF}", entity.CPF);
                 entity.Sucesso = false;
                 entity.Mensagem = $"Erro ao cadastrar cliente: {ex.Message}";
             }
@@ -249,9 +253,10 @@ namespace MCR.API.Services.Implementations
                 entity.Sucesso = true;
                 entity.Mensagem = "Atualizado com sucesso.";
             }
-            catch
+            catch (Exception ex)
             {
                 await transaction.RollbackAsync();
+                _logger.LogError(ex, "Erro ao atualizar cliente {ClienteId}", entity.Id);
                 entity.Sucesso = false;
                 entity.Mensagem = "Erro ao atualizar cliente. Tente novamente.";
             }
@@ -296,16 +301,36 @@ namespace MCR.API.Services.Implementations
             var propriedades = new List<PropriedadeEntity>();
             foreach (var vinculo in vinculos)
             {
-                var propriedade = await _context.Propriedades
-                    .FirstOrDefaultAsync(p => p.Id == vinculo.PropriedadeId && !p.Excluido);
+                var propriedade = await _context.Propriedades.FindAsync(vinculo.PropriedadeId);
                 if (propriedade != null)
-                {
-                    propriedade.Sucesso = true;
                     propriedades.Add(propriedade);
-                }
             }
-
             return propriedades;
+        }
+
+        /// <summary>
+        /// Vincula propriedade ao cliente de forma idempotente (usado no cadastro
+        /// rápido de propriedade pelo modal, para não depender do Salvar do cliente).
+        /// </summary>
+        public async Task<VinculoPropriedadeClienteEntity> VincularPropriedadeAsync(Guid clienteId, Guid propriedadeId)
+        {
+            if (clienteId == Guid.Empty || propriedadeId == Guid.Empty)
+                return null;
+
+            var existe = await _context.VinculosPropriedadesClientes
+                .AnyAsync(v => v.ClienteId == clienteId && v.PropriedadeId == propriedadeId);
+            if (existe)
+                return null;
+
+            var vinculo = new VinculoPropriedadeClienteEntity
+            {
+                Id = Guid.NewGuid(),
+                ClienteId = clienteId,
+                PropriedadeId = propriedadeId
+            };
+            _context.VinculosPropriedadesClientes.Add(vinculo);
+            await _context.SaveChangesAsync();
+            return vinculo;
         }
 
         public Task<List<FaixaRendaDTO>> ObterFaixasRendaAsync()

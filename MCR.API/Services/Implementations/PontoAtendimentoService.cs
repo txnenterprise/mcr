@@ -112,26 +112,15 @@ namespace MCR.API.Services.Implementations
         public async Task<PontoAtendimentoEntity> CadastrarAsync(PontoAtendimentoEntity entity)
         {
             var usuarioCriadorId = await ObterUsuarioLogadoIdAsync();
-            if (!usuarioCriadorId.HasValue)
-            {
-                entity.Sucesso = false;
-                entity.Mensagem = "Não foi possível identificar o usuário logado — criação de PA bloqueada. Faça login novamente.";
-                return entity;
-            }
+            if (usuarioCriadorId.HasValue)
+                entity.UsuarioCriadorId = usuarioCriadorId;
 
-            entity.UsuarioCriadorId = usuarioCriadorId;
-
-            var (limiteOk, limiteMsg) = await _validacaoLimiteService
-                .ValidarLimitePAsPorUsuarioAsync(usuarioCriadorId.Value, entity.CanalId);
-            if (!limiteOk)
-            {
-                entity.Sucesso = false;
-                entity.Mensagem = limiteMsg ?? "Limite de pontos de atendimento do plano atingido.";
-                return entity;
-            }
+            // Regras de limite de plano (máx. usuários/PA) são validadas APENAS
+            // no cadastro de usuário — ver UsuarioPageController.Registrar.
 
             entity.Ativo = true;
             entity.Excluido = false;
+            entity.ImagemLogo ??= "";
 
             _context.PontosAtendimento.Add(entity);
             var retorno = await _context.SaveChangesAsync();
@@ -142,6 +131,7 @@ namespace MCR.API.Services.Implementations
 
         public async Task<PontoAtendimentoEntity> AtualizarAsync(PontoAtendimentoEntity entity)
         {
+            entity.ImagemLogo ??= "";
             // Preserva o criador: não vem do form e o Update marcaria como null
             var existente = await _context.PontosAtendimento.FindAsync(entity.Id);
             if (existente != null)

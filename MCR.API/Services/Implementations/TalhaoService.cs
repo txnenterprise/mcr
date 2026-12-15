@@ -122,6 +122,7 @@ namespace MCR.API.Services.Implementations
         {
             entity.Ativo = true;
             entity.Excluido = false;
+            entity.ImagemTalhao ??= "";
 
             var validationResult = Validar(entity);
             if (!validationResult.IsValid)
@@ -135,11 +136,14 @@ namespace MCR.API.Services.Implementations
             var retorno = await _context.SaveChangesAsync();
             entity.Sucesso = retorno > 0;
             entity.Mensagem = retorno > 0 ? "Cadastrado com sucesso." : "Não foi possível cadastrar. Feche a tela e tente novamente.";
+            if (retorno > 0)
+                await RecalcularSomaAreaPropriedade(entity.PropriedadeId);
             return entity;
         }
 
         public async Task<TalhaoEntity> AtualizarAsync(TalhaoEntity entity)
         {
+            entity.ImagemTalhao ??= "";
             var validationResult = Validar(entity);
             if (!validationResult.IsValid)
             {
@@ -148,11 +152,42 @@ namespace MCR.API.Services.Implementations
                 return entity;
             }
 
+            var propriedadeAntigaId = await _context.Talhoes
+                .AsNoTracking()
+                .Where(t => t.Id == entity.Id)
+                .Select(t => t.PropriedadeId)
+                .FirstOrDefaultAsync();
+
             _context.Talhoes.Update(entity);
             var retorno = await _context.SaveChangesAsync();
             entity.Sucesso = retorno > 0;
             entity.Mensagem = retorno > 0 ? "Atualizado com sucesso." : "Não foi possível atualizar. Feche a tela e tente novamente.";
+            if (retorno > 0)
+            {
+                await RecalcularSomaAreaPropriedade(entity.PropriedadeId);
+                if (propriedadeAntigaId != Guid.Empty && propriedadeAntigaId != entity.PropriedadeId)
+                    await RecalcularSomaAreaPropriedade(propriedadeAntigaId);
+            }
             return entity;
+        }
+
+        /// <summary>
+        /// Recalcula e persiste Propriedade.SomaAreaTotalTalhao (soma dos talhões ativos).
+        /// </summary>
+        private async Task RecalcularSomaAreaPropriedade(Guid propriedadeId)
+        {
+            if (propriedadeId == Guid.Empty) return;
+
+            var soma = await _context.Talhoes
+                .Where(t => t.PropriedadeId == propriedadeId && t.Ativo && !t.Excluido)
+                .SumAsync(t => t.Area);
+
+            var propriedade = await _context.Propriedades.FindAsync(propriedadeId);
+            if (propriedade != null && propriedade.SomaAreaTotalTalhao != soma)
+            {
+                propriedade.SomaAreaTotalTalhao = soma;
+                await _context.SaveChangesAsync();
+            }
         }
 
         private class ValidationResult

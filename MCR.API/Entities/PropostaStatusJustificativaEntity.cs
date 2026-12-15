@@ -1,6 +1,6 @@
 namespace MCR.API.Entities;
 
-// Status: Cotação encerrada sem sucesso, Proposta cancelada, Proposta recusada, Apólice cancelada
+// Status: CotaÃ§Ã£o encerrada sem sucesso, Proposta cancelada, Proposta recusada, ApÃ³lice cancelada
 public class PropostaStatusJustificativaEntity : PropostasStatusEntity
 {
     public string Justificativa { get; set; }

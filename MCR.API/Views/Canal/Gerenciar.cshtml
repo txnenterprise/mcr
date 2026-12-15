@@ -151,8 +151,24 @@
                       <button type="button" class="btn btn-primary mb-2">
                           PAs <span class="badge bg-white text-primary">@Model.Canal.QuantidadePAsAssociados</span>
                       </button>
+                      @if (Model.Canal.NomesPAsVinculados != null && Model.Canal.NomesPAsVinculados.Any())
+                      {
+                          <ul class="list-group mb-2" id="listaPAsVinculados">
+                              @foreach (var nomePa in Model.Canal.NomesPAsVinculados)
+                              {
+                                  <li class="list-group-item d-flex justify-content-between align-items-center">
+                                      <span><i class="bi bi-geo-alt-fill text-primary me-1"></i> @nomePa</span>
+                                      <span class="badge bg-success">Vinculado</span>
+                                  </li>
+                              }
+                          </ul>
+                      }
+                      else
+                      {
+                          <p class="text-muted mb-2" id="listaPAsVinculados">Nenhum ponto de atendimento vinculado a este canal.</p>
+                      }
                       <button type="button" class="btn btn-primary mb-2">
-                          Consultores <span class="badge bg-white text-primary">0</span>
+                          Consultores <span class="badge bg-white text-primary">@Model.Canal.QuantidadeConsultoresAssociados</span>
                       </button>
                   </div>
                   <div class="card-footer">

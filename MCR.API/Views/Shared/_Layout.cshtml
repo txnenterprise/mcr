@@ -1,4 +1,4 @@
-﻿@using System.Security.Claims
+@using System.Security.Claims
 @using System.Linq
 @using Microsoft.AspNetCore.Identity
 
@@ -252,7 +252,7 @@
         </li>
         </ul>
         </li>*@
-                <li class="nav-heading" menu-permission="Administrador, Corretor, Gestor do Canal">Estruturas de Negócio</li>
+                <li class="nav-heading" menu-permission="Administrador, Corretor, Gestor do Canal, Consultor">Estruturas de Negócio</li>
                 <li class="nav-item">
                     <a class="nav-link collapsed" asp-controller="Canal" asp-action="Index" menu-permission="Administrador, Corretor">
                         <i>
@@ -383,7 +383,7 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link collapsed" asp-controller="Cultura" asp-action="Index">
+                        <a class="nav-link collapsed" asp-controller="Cultura" asp-action="Index" menu-permission="Administrador, Corretor">
                             <i class="bi bi-flower1"></i>
                             <span>Culturas</span>
                         </a>
@@ -559,10 +559,31 @@
 
     <!-- Scripts da aplicação -->
     <script src="~/lib/custom/global.js" asp-append-version="true"></script>
-    <script src="~/js/main.js"></script>
-    <script src="~/js/site.js" asp-append-version="true"></script>
-    <script src="~/js/mcr.js" asp-append-version="true"></script>
-    @*<script src="~/js/table.js" asp-append-version="true"></script>*@
+<script src="~/js/main.js"></script>
+<script src="~/js/site.js" asp-append-version="true"></script>
+<script src="~/js/mcr.js" asp-append-version="true"></script>
+@*<script src="~/js/table.js" asp-append-version="true"></script>*@
+
+<script>
+    // ===== Permissões de menu por perfil (atributo menu-permission) =====
+    (function () {
+        try {
+            var roles = '@string.Join(",", User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value))'
+                .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+            document.querySelectorAll('[menu-permission]').forEach(function (el) {
+                var permitidos = (el.getAttribute('menu-permission') || '')
+                    .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+                var temAcesso = permitidos.some(function (p) { return roles.indexOf(p) >= 0; });
+                if (!temAcesso) {
+                    el.style.display = 'none';
+                    el.classList.add('menu-sem-permissao');
+                }
+            });
+        } catch (e) {
+            console.warn('Falha ao aplicar permissões de menu:', e);
+        }
+    })();
+</script>
 
     <!-- Script de configuração validação de decimais -->
     <script>

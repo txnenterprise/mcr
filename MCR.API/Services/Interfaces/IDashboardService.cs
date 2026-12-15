@@ -13,6 +13,7 @@ namespace MCR.API.Services.Interfaces
         Task<ResumoExecutivoResponse> GetResumoExecutivoAsync(ClaimsPrincipal user);
         Task<List<PerformanceCorretoraResponse>> GetPerformanceCorretoraAsync(DashboardFilterRequest request, ClaimsPrincipal user);
         Task<EvolucaoTemporalResponse> GetEvolucaoTemporalAsync(DashboardFilterRequest request, ClaimsPrincipal user);
+        Task<List<PaResumoDTO>> GetResumoPorPaAsync(DashboardFilterRequest request, ClaimsPrincipal user);
         int GetTotalPropostas();
     }
 }

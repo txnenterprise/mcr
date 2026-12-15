@@ -556,6 +556,8 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
             erros.Add(new() { Campo = "CanalId", Mensagem = "Canal não selecionado." });
         if (!cotacao.PontoAtendimentoId.HasValue)
             erros.Add(new() { Campo = "PontoAtendimentoId", Mensagem = "Ponto de Atendimento não selecionado." });
+        if (!cotacao.ClienteId.HasValue && string.IsNullOrWhiteSpace(cotacao.ClienteCPF) && string.IsNullOrWhiteSpace(cotacao.ClienteNome))
+            erros.Add(new() { Campo = "ClienteInfo", Mensagem = "Cliente não informado (selecione ou informe CPF/Nome)." });
         if (cotacao.CotacoesAgricolaTipoSolo == null || !cotacao.CotacoesAgricolaTipoSolo.Any())
             erros.Add(new() { Campo = "TipoSolo", Mensagem = "Nenhum tipo de solo selecionado." });
         if (cotacao.CotacoesAgricolaClassificacaoSolo == null || !cotacao.CotacoesAgricolaClassificacaoSolo.Any())
@@ -700,13 +702,8 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
 
         query = query.Where(x => x.AreaMinimaTotal <= cotacao.AreaTotal);
 
-        if (!string.IsNullOrEmpty(cotacao.Municipio))
-        {
-            var municipioNorm = cotacao.Municipio.Trim().ToLower();
-            query = query.Where(x => x.Taxas.Any(t =>
-                t.UF == cotacao.Estado &&
-                (t.Municipio ?? "").ToLower() == municipioNorm));
-        }
+        // Filtro de município por taxa NÃO entra no SQL: MunicipioIgual usa Normalize/acentos
+        // e o Npgsql não consegue traduzir → aplicado em memória após ToListAsync.
 
         if (cotacao.IsModalidadeProdutividade)
         {
@@ -750,7 +747,18 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
             (!cotacao.PlantioDireto || x.AceitaPlantioConvencional) &&
             (!cotacao.PosCana || x.AceitaPlantioPosCanaDeAcucar));
 
-        return await query.ToListAsync();
+        var produtos = await query.ToListAsync();
+
+        // Filtro de município (insensível a acento) em memória — ver comentário acima.
+        if (!string.IsNullOrEmpty(cotacao.Municipio))
+        {
+            produtos = produtos
+                .Where(x => x.Taxas.Any(t =>
+                    t.UF == cotacao.Estado && MunicipioIgual(t.Municipio, cotacao.Municipio)))
+                .ToList();
+        }
+
+        return produtos;
     }
 
     private async Task GerarPropostas(CotacoesAgricolaEntity cotacao, List<ProdutosEntity> produtos)
@@ -765,7 +773,7 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
 
             var taxaMunicipio = produto.Taxas.FirstOrDefault(x =>
                 x.UF == cotacao.Estado &&
-                string.Equals((x.Municipio ?? "").Trim(), (cotacao.Municipio ?? "").Trim(), StringComparison.OrdinalIgnoreCase) &&
+                MunicipioIgual(x.Municipio, cotacao.Municipio) &&
                 CpfConsideradoMunicipal(x.Cpf));
 
             ProdutosTaxasEntity? taxaCliente = null;
@@ -773,14 +781,14 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
             {
                 taxaCliente = produto.Taxas.FirstOrDefault(x =>
                     x.UF == cotacao.Estado &&
-                    string.Equals((x.Municipio ?? "").Trim(), (cotacao.Municipio ?? "").Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    MunicipioIgual(x.Municipio, cotacao.Municipio) &&
                     x.Cpf == cotacao.Cliente.CPF);
             }
             else if (cotacao.ClienteCPF != null)
             {
                 taxaCliente = produto.Taxas.FirstOrDefault(x =>
                     x.UF == cotacao.Estado &&
-                    string.Equals((x.Municipio ?? "").Trim(), (cotacao.Municipio ?? "").Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    MunicipioIgual(x.Municipio, cotacao.Municipio) &&
                     x.Cpf == cotacao.ClienteCPF);
             }
 
@@ -883,6 +891,29 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
     }
 
     /// <summary>
+    /// Normaliza nome de município para comparação insensível a acento e caixa
+    /// (ex.: "Maringa" == "Maringá" == "MARINGÁ"). OrdinalIgnoreCase NÃO resolve acento.
+    /// </summary>
+    private static string NormalizarMunicipio(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor)) return "";
+        var texto = valor.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        var sb = new System.Text.StringBuilder(texto.Length);
+        foreach (var c in texto)
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Compara município da cotação com município da taxa de forma insensível a acento.
+    /// </summary>
+    private static bool MunicipioIgual(string? a, string? b)
+        => NormalizarMunicipio(a) == NormalizarMunicipio(b) && NormalizarMunicipio(a).Length > 0;
+
+    /// <summary>
     /// Gera texto de diagnóstico quando há produto elegível mas nenhuma proposta (ex.: taxa só com CPF ou taxas 65/70/75 zeradas).
     /// </summary>
     private string ObterDetalheTaxasParaDiagnostico(ProdutosEntity produto, CotacoesAgricolaEntity cotacao)
@@ -890,8 +921,7 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
         var municipioCotacao = (cotacao.Municipio ?? string.Empty).Trim();
         var estado = cotacao.Estado ?? "";
         var taxasParaUFMunicipio = (produto.Taxas ?? Enumerable.Empty<ProdutosTaxasEntity>())
-            .Where(t => t.UF == estado &&
-                string.Equals((t.Municipio ?? "").Trim(), municipioCotacao, StringComparison.OrdinalIgnoreCase))
+            .Where(t => t.UF == estado && MunicipioIgual(t.Municipio, municipioCotacao))
             .ToList();
 
         if (taxasParaUFMunicipio.Count == 0)
@@ -1137,6 +1167,20 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
         var culturaNome = await _context.Culturas.Where(c => c.Id == cotacao.CulturaId).Select(c => c.Nome).FirstOrDefaultAsync() ?? "(não informada)";
         var safraDesc = await _context.Safras.Where(s => s.Id == cotacao.SafraId).Select(s => s.AnoReferencia).FirstOrDefaultAsync() ?? "(não informada)";
 
+        // Travas 1: Cliente (obrigatório para gerar proposta)
+        var temCliente = cotacao.ClienteId.HasValue
+            || !string.IsNullOrWhiteSpace(cotacao.ClienteCPF)
+            || !string.IsNullOrWhiteSpace(cotacao.ClienteNome);
+        passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+        {
+            Etapa = "Cliente",
+            Sucesso = temCliente,
+            Mensagem = temCliente
+                ? $"Cliente {(!string.IsNullOrWhiteSpace(cotacao.ClienteNome) ? cotacao.ClienteNome : cotacao.ClienteCPF)}."
+                : "Nenhum cliente informado na cotação.",
+            Dica = temCliente ? null : "Selecione um cliente (ou informe CPF/Nome) na aba Dados do Cliente antes de calcular."
+        });
+
         var produtosCulturaSafra = await _context.Produtos
             .Include(p => p.ProdutosCanalPontoAtendimento)
             .Include(p => p.Taxas)
@@ -1151,6 +1195,18 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
                 ? $"{produtosCulturaSafra.Count} produto(s) encontrado(s) para {culturaNome} / safra {safraDesc}."
                 : $"Nenhum produto cadastrado para {culturaNome} / safra {safraDesc}.",
             Dica = !produtosCulturaSafra.Any() ? "Verifique se existem produtos cadastrados para essa cultura e safra." : null
+        });
+
+        // Travas 2: Corretora (validada no motor, agora visível no passo-a-passo)
+        var temCorretora = cotacao.CorretoraId.HasValue;
+        passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+        {
+            Etapa = "Corretora",
+            Sucesso = temCorretora,
+            Mensagem = temCorretora
+                ? "Corretora selecionada."
+                : "Nenhuma corretora selecionada na cotação.",
+            Dica = temCorretora ? null : "Selecione a corretora no topo do formulário antes de calcular."
         });
 
         if (!produtosCulturaSafra.Any()) return passos;
@@ -1276,98 +1332,144 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
             1 => "Tipo1", 2 => "Tipo2", 3 => "Tipo3", _ => null
         }).Where(t => t != null).ToList() ?? new List<string?>();
 
-        var produtosSolo = produtosModalidade.Where(p =>
-            !tiposSoloSelecionados.Any() || p.TipoSolo.Any(t => tiposSoloSelecionados.Contains(t)))
-            .ToList();
-
-        var tiposSoloAceitosProdutos = produtosModalidade.SelectMany(p => p.TipoSolo ?? Array.Empty<string>()).Distinct().ToList();
-
-        var excluidosSolo = tiposSoloSelecionados.Any()
-            ? produtosModalidade.Except(produtosSolo).Select(p => new ProdutoExcluidoDiagnosticoDTO
-            {
-                NomeProduto = p.NomeProduto,
-                Motivo = $"Produto aceita {string.Join(", ", p.TipoSolo ?? Array.Empty<string>())}, cotação tem {string.Join(", ", tiposSoloSelecionados)}"
-            }).ToList()
-            : new List<ProdutoExcluidoDiagnosticoDTO>();
-
-        passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+        if (!produtosModalidade.Any())
         {
-            Etapa = "Tipo de Solo",
-            Sucesso = produtosSolo.Any(),
-            Mensagem = !tiposSoloSelecionados.Any()
-                ? "Nenhum tipo de solo selecionado na cotação."
-                : produtosSolo.Any()
-                    ? $"Tipos selecionados ({string.Join(", ", tiposSoloSelecionados)}) compatíveis com {produtosSolo.Count} produto(s)."
-                    : $"Tipos selecionados ({string.Join(", ", tiposSoloSelecionados)}) não são aceitos por nenhum produto.",
-            Dica = !produtosSolo.Any() && tiposSoloAceitosProdutos.Any()
-                ? $"Produtos aceitam: {string.Join(", ", tiposSoloAceitosProdutos)}. Selecione um tipo de solo compatível."
-                : !tiposSoloSelecionados.Any()
-                    ? $"Selecione ao menos um tipo de solo. Produtos aceitam: {string.Join(", ", tiposSoloAceitosProdutos)}."
-                    : null,
-            ProdutosExcluidos = excluidosSolo.Any() ? excluidosSolo : null
-        });
-
-        var classSoloSelecionadas = cotacao.CotacoesAgricolaClassificacaoSolo?.Select(a => a.ClassificacaoSolo?.Trim()).Where(c => !string.IsNullOrEmpty(c)).ToList() ?? new List<string>();
-
-        var produtosClassSolo = produtosSolo.Where(p =>
-            !classSoloSelecionadas.Any() || p.ClassificacaoSolosAceitos.Any(c => classSoloSelecionadas.Contains(c)))
-            .ToList();
-
-        var classSoloAceitasProdutos = produtosSolo.SelectMany(p => p.ClassificacaoSolosAceitos ?? Array.Empty<string>()).Distinct().ToList();
-
-        var excluidosClassSolo = classSoloSelecionadas.Any()
-            ? produtosSolo.Except(produtosClassSolo).Select(p => new ProdutoExcluidoDiagnosticoDTO
+            passos.Add(new MotorCotacaoPassoDiagnosticoDTO
             {
-                NomeProduto = p.NomeProduto,
-                Motivo = $"Produto aceita {string.Join(", ", p.ClassificacaoSolosAceitos ?? Array.Empty<string>())}, cotação tem {string.Join(", ", classSoloSelecionadas)}"
-            }).ToList()
-            : new List<ProdutoExcluidoDiagnosticoDTO>();
-
-        passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+                Etapa = "Tipo de Solo",
+                Sucesso = false,
+                Mensagem = "Não avaliado — nenhum produto restante após a etapa Modalidade/Preço.",
+                Dica = "Corrija a etapa anterior (Modalidade/Preço); o tipo de solo será reavaliado automaticamente."
+            });
+        }
+        else
         {
-            Etapa = "Classificação de Solo",
-            Sucesso = produtosClassSolo.Any(),
-            Mensagem = !classSoloSelecionadas.Any()
-                ? "Nenhuma classificação de solo selecionada na cotação."
-                : produtosClassSolo.Any()
-                    ? $"Classificações selecionadas ({string.Join(", ", classSoloSelecionadas)}) compatíveis com {produtosClassSolo.Count} produto(s)."
-                    : $"Classificações selecionadas ({string.Join(", ", classSoloSelecionadas)}) não são aceitas por nenhum produto.",
-            Dica = !produtosClassSolo.Any() && classSoloAceitasProdutos.Any()
-                ? $"Produtos aceitam: {string.Join(", ", classSoloAceitasProdutos)}. Selecione uma classificação compatível."
-                : !classSoloSelecionadas.Any()
-                    ? $"Selecione ao menos uma classificação de solo. Produtos aceitam: {string.Join(", ", classSoloAceitasProdutos)}."
-                    : null,
-            ProdutosExcluidos = excluidosClassSolo.Any() ? excluidosClassSolo : null
-        });
+            var produtosSolo = produtosModalidade.Where(p =>
+                !tiposSoloSelecionados.Any() || p.TipoSolo.Any(t => tiposSoloSelecionados.Contains(t)))
+                .ToList();
 
-        var municipioTrim = cotacao.Municipio?.Trim() ?? "";
-        var produtosMunicipio = produtosClassSolo.Where(p =>
-            !string.IsNullOrWhiteSpace(municipioTrim) &&
-            p.Taxas.Any(t => t.UF == cotacao.Estado && (t.Municipio ?? "").Trim().Equals(municipioTrim, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+            var tiposSoloAceitosProdutos = produtosModalidade.SelectMany(p => p.TipoSolo ?? Array.Empty<string>()).Distinct().ToList();
 
-        var excluidosTaxa = !string.IsNullOrWhiteSpace(municipioTrim)
-            ? produtosClassSolo.Except(produtosMunicipio).Select(p => new ProdutoExcluidoDiagnosticoDTO
+            var excluidosSolo = tiposSoloSelecionados.Any()
+                ? produtosModalidade.Except(produtosSolo).Select(p => new ProdutoExcluidoDiagnosticoDTO
+                {
+                    NomeProduto = p.NomeProduto,
+                    Motivo = $"Produto aceita {string.Join(", ", p.TipoSolo ?? Array.Empty<string>())}, cotação tem {string.Join(", ", tiposSoloSelecionados)}"
+                }).ToList()
+                : new List<ProdutoExcluidoDiagnosticoDTO>();
+
+            passos.Add(new MotorCotacaoPassoDiagnosticoDTO
             {
-                NomeProduto = p.NomeProduto,
-                Motivo = "Sem taxa cadastrada para " + cotacao.Municipio + "/" + cotacao.Estado
-            }).ToList()
-            : new List<ProdutoExcluidoDiagnosticoDTO>();
+                Etapa = "Tipo de Solo",
+                Sucesso = produtosSolo.Any(),
+                Mensagem = !tiposSoloSelecionados.Any()
+                    ? "Nenhum tipo de solo selecionado na cotação."
+                    : produtosSolo.Any()
+                        ? $"Tipos selecionados ({string.Join(", ", tiposSoloSelecionados)}) compatíveis com {produtosSolo.Count} produto(s)."
+                        : $"Tipos selecionados ({string.Join(", ", tiposSoloSelecionados)}) não são aceitos por nenhum produto.",
+                Dica = !produtosSolo.Any() && tiposSoloAceitosProdutos.Any()
+                    ? $"Produtos aceitam: {string.Join(", ", tiposSoloAceitosProdutos)}. Selecione um tipo de solo compatível."
+                    : !tiposSoloSelecionados.Any()
+                        ? $"Selecione ao menos um tipo de solo. Produtos aceitam: {string.Join(", ", tiposSoloAceitosProdutos)}."
+                        : null,
+                ProdutosExcluidos = excluidosSolo.Any() ? excluidosSolo : null
+            });
 
-        passos.Add(new MotorCotacaoPassoDiagnosticoDTO
-        {
-            Etapa = "Município / Taxa",
-            Sucesso = produtosMunicipio.Any(),
-            Mensagem = string.IsNullOrWhiteSpace(cotacao.Municipio)
-                ? "Município não informado."
-                : produtosMunicipio.Any()
-                    ? $"{produtosMunicipio.Count} produto(s) com taxa para {cotacao.Municipio}/{cotacao.Estado}."
-                    : $"Nenhum dos {produtosClassSolo.Count} produto(s) restantes possui taxa para {cotacao.Municipio}/{cotacao.Estado}.",
-            Dica = !produtosMunicipio.Any() && !string.IsNullOrWhiteSpace(cotacao.Municipio)
-                ? $"Verifique se existe taxa cadastrada para {cotacao.Municipio}/{cotacao.Estado} nos produtos."
-                : null,
-            ProdutosExcluidos = excluidosTaxa.Any() ? excluidosTaxa : null
-        });
+            var classSoloSelecionadas = cotacao.CotacoesAgricolaClassificacaoSolo?.Select(a => a.ClassificacaoSolo?.Trim()).Where(c => !string.IsNullOrEmpty(c)).ToList() ?? new List<string>();
+
+            if (!produtosSolo.Any())
+            {
+                passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+                {
+                    Etapa = "Classificação de Solo",
+                    Sucesso = false,
+                    Mensagem = "Não avaliado — nenhum produto restante após a etapa Tipo de Solo.",
+                    Dica = "Corrija o tipo de solo; a classificação será reavaliada em seguida."
+                });
+            }
+            else
+            {
+                var produtosClassSolo = produtosSolo.Where(p =>
+                    !classSoloSelecionadas.Any() || p.ClassificacaoSolosAceitos.Any(c => classSoloSelecionadas.Contains(c)))
+                    .ToList();
+
+                var classSoloAceitasProdutos = produtosSolo.SelectMany(p => p.ClassificacaoSolosAceitos ?? Array.Empty<string>()).Distinct().ToList();
+
+                var excluidosClassSolo = classSoloSelecionadas.Any()
+                    ? produtosSolo.Except(produtosClassSolo).Select(p => new ProdutoExcluidoDiagnosticoDTO
+                    {
+                        NomeProduto = p.NomeProduto,
+                        Motivo = $"Produto aceita {string.Join(", ", p.ClassificacaoSolosAceitos ?? Array.Empty<string>())}, cotação tem {string.Join(", ", classSoloSelecionadas)}"
+                    }).ToList()
+                    : new List<ProdutoExcluidoDiagnosticoDTO>();
+
+                passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+                {
+                    Etapa = "Classificação de Solo",
+                    Sucesso = produtosClassSolo.Any(),
+                    Mensagem = !classSoloSelecionadas.Any()
+                        ? "Nenhuma classificação de solo selecionada na cotação."
+                        : produtosClassSolo.Any()
+                            ? $"Classificações selecionadas ({string.Join(", ", classSoloSelecionadas)}) compatíveis com {produtosClassSolo.Count} produto(s)."
+                            : $"Classificações selecionadas ({string.Join(", ", classSoloSelecionadas)}) não são aceitas por nenhum produto.",
+                    Dica = !produtosClassSolo.Any() && classSoloAceitasProdutos.Any()
+                        ? $"Produtos aceitam: {string.Join(", ", classSoloAceitasProdutos)}. Selecione uma classificação compatível."
+                        : !classSoloSelecionadas.Any()
+                            ? $"Selecione ao menos uma classificação de solo. Produtos aceitam: {string.Join(", ", classSoloAceitasProdutos)}."
+                            : null,
+                    ProdutosExcluidos = excluidosClassSolo.Any() ? excluidosClassSolo : null
+                });
+
+                var municipioTrim = cotacao.Municipio?.Trim() ?? "";
+                var produtosMunicipio = produtosClassSolo.Where(p =>
+                    !string.IsNullOrWhiteSpace(municipioTrim) &&
+                    p.Taxas.Any(t => t.UF == cotacao.Estado && MunicipioIgual(t.Municipio, municipioTrim)))
+                    .ToList();
+
+                var excluidosTaxa = !string.IsNullOrWhiteSpace(municipioTrim)
+                    ? produtosClassSolo.Except(produtosMunicipio).Select(p => new ProdutoExcluidoDiagnosticoDTO
+                    {
+                        NomeProduto = p.NomeProduto,
+                        Motivo = "Sem taxa cadastrada para " + cotacao.Municipio + "/" + cotacao.Estado
+                    }).ToList()
+                    : new List<ProdutoExcluidoDiagnosticoDTO>();
+
+                // Dica inteligente: município existe, mas em OUTRA UF (ex.: Maringá está em PR, cotação em SP)
+                string? dicaTaxa = null;
+                if (!produtosMunicipio.Any() && !string.IsNullOrWhiteSpace(municipioTrim))
+                {
+                    var ufsDoMunicipio = produtosClassSolo
+                        .SelectMany(p => p.Taxas ?? new List<ProdutosTaxasEntity>())
+                        .Where(t => !t.Excluido && MunicipioIgual(t.Municipio, municipioTrim))
+                        .Select(t => t.UF)
+                        .Distinct()
+                        .ToList();
+
+                    if (ufsDoMunicipio.Any() && !ufsDoMunicipio.Contains(cotacao.Estado))
+                    {
+                        dicaTaxa = $"O município \"{cotacao.Municipio}\" já existe nas taxas dos produtos, mas para a(s) UF: {string.Join(", ", ufsDoMunicipio)}. "
+                                 + $"A cotação está com a UF \"{cotacao.Estado}\" — corrija o Estado da cotação (ou cadastre a taxa para {cotacao.Estado}) e calcule novamente.";
+                    }
+                    else
+                    {
+                        dicaTaxa = $"Verifique se existe taxa cadastrada para {cotacao.Municipio}/{cotacao.Estado} nos produtos.";
+                    }
+                }
+
+                passos.Add(new MotorCotacaoPassoDiagnosticoDTO
+                {
+                    Etapa = "Município / Taxa",
+                    Sucesso = produtosMunicipio.Any(),
+                    Mensagem = string.IsNullOrWhiteSpace(cotacao.Municipio)
+                        ? "Município não informado."
+                        : produtosMunicipio.Any()
+                            ? $"{produtosMunicipio.Count} produto(s) com taxa para {cotacao.Municipio}/{cotacao.Estado}."
+                            : $"Nenhum dos {produtosClassSolo.Count} produto(s) restantes possui taxa para {cotacao.Municipio}/{cotacao.Estado}.",
+                    Dica = dicaTaxa,
+                    ProdutosExcluidos = excluidosTaxa.Any() ? excluidosTaxa : null
+                });
+            }
+        }
 
         return passos;
     }
@@ -1460,6 +1562,7 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
 
         var produtos = await query.OrderBy(p => p.NomeProduto).ToListAsync();
         var municipioTrim = municipio?.Trim() ?? "";
+        var temMunicipio = !string.IsNullOrEmpty(estado) && !string.IsNullOrEmpty(municipioTrim);
 
         return produtos.Select(p => new ProdutoDisponivelDTO
         {
@@ -1479,20 +1582,20 @@ public class CotacoesAgricolaService : ICotacoesAgricolaService
             VinculadoCanalPA = canalId.HasValue && pontoAtendimentoId.HasValue
                 && p.ProdutosCanalPontoAtendimento.Any(c => c.CanalId == canalId.Value && c.PontoAtendimentoId == pontoAtendimentoId.Value),
             AreaAtende = areaTotal > 0 && p.AreaMinimaTotal <= areaTotal,
-            TaxaMunicipio = !string.IsNullOrEmpty(estado) && !string.IsNullOrEmpty(municipioTrim)
-                ? p.Taxas.FirstOrDefault(t => t.UF == estado && (t.Municipio ?? "").Trim().Equals(municipioTrim, StringComparison.OrdinalIgnoreCase))?.Municipio ?? ""
+            TaxaMunicipio = temMunicipio
+                ? p.Taxas.FirstOrDefault(t => t.UF == estado && MunicipioIgual(t.Municipio, municipioTrim))?.Municipio ?? ""
                 : "",
-            TaxaNc65 = !string.IsNullOrEmpty(estado) && !string.IsNullOrEmpty(municipioTrim)
-                ? p.Taxas.Where(t => t.UF == estado && (t.Municipio ?? "").Trim().Equals(municipioTrim, StringComparison.OrdinalIgnoreCase)).Select(t => t.TaxaNc65).FirstOrDefault()
+            TaxaNc65 = temMunicipio
+                ? p.Taxas.Where(t => t.UF == estado && MunicipioIgual(t.Municipio, municipioTrim)).Select(t => t.TaxaNc65).FirstOrDefault()
                 : 0,
-            TaxaNc70 = !string.IsNullOrEmpty(estado) && !string.IsNullOrEmpty(municipioTrim)
-                ? p.Taxas.Where(t => t.UF == estado && (t.Municipio ?? "").Trim().Equals(municipioTrim, StringComparison.OrdinalIgnoreCase)).Select(t => t.TaxaNc70 ?? 0).FirstOrDefault()
+            TaxaNc70 = temMunicipio
+                ? p.Taxas.Where(t => t.UF == estado && MunicipioIgual(t.Municipio, municipioTrim)).Select(t => t.TaxaNc70 ?? 0).FirstOrDefault()
                 : 0,
-            TaxaNc75 = !string.IsNullOrEmpty(estado) && !string.IsNullOrEmpty(municipioTrim)
-                ? p.Taxas.Where(t => t.UF == estado && (t.Municipio ?? "").Trim().Equals(municipioTrim, StringComparison.OrdinalIgnoreCase)).Select(t => t.TaxaNc75 ?? 0).FirstOrDefault()
+            TaxaNc75 = temMunicipio
+                ? p.Taxas.Where(t => t.UF == estado && MunicipioIgual(t.Municipio, municipioTrim)).Select(t => t.TaxaNc75 ?? 0).FirstOrDefault()
                 : 0,
-            CpfTaxa = !string.IsNullOrEmpty(estado) && !string.IsNullOrEmpty(municipioTrim)
-                ? p.Taxas.Where(t => t.UF == estado && (t.Municipio ?? "").Trim().Equals(municipioTrim, StringComparison.OrdinalIgnoreCase)).Select(t => t.Cpf ?? "").FirstOrDefault() ?? ""
+            CpfTaxa = temMunicipio
+                ? p.Taxas.Where(t => t.UF == estado && MunicipioIgual(t.Municipio, municipioTrim)).Select(t => t.Cpf ?? "").FirstOrDefault() ?? ""
                 : ""
         }).ToList();
     }

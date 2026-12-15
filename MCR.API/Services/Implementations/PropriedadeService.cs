@@ -112,6 +112,10 @@ namespace MCR.API.Services.Implementations
 
         public async Task<PropriedadeEntity> AtualizarAsync(PropriedadeEntity entity)
         {
+            entity.ImagemGeralTodosTalhoes ??= "";
+            entity.MatriculaLote ??= "";
+            entity.CadastroAmbientalRural ??= "";
+
             var validationResult = Validar(entity);
             if (!validationResult.IsValid)
             {

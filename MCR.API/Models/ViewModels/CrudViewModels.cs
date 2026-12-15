@@ -48,6 +48,7 @@ namespace MCR.API.Models.ViewModels
         public string PhoneNumber { get; set; }
         public bool Bloqueado { get; set; }
         public string Corretora { get; set; }
+        public string Canal { get; set; }
         public string PontoAtendimento { get; set; }
     }
 

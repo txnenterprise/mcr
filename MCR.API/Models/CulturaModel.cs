@@ -6,5 +6,6 @@ namespace MCR.API.Models
     {
         public CulturaEntity Cultura { get; set; }
         public IList<CulturaEntity> ListaCulturas { get; set; }
+        public List<CulturaMaturacaoEntity> Grupos { get; set; } = new();
     }
 }

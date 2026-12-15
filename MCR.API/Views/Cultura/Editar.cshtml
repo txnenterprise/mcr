@@ -48,4 +48,96 @@
             <h6>@Model.Cultura.Mensagem</h6>
         </div>
     }
+    @if (TempData["CulturaMsg"] != null)
+    {
+        <br />
+        <div class="alert alert-info text-center" role="alert" style="border-radius: 15px">
+            @TempData["CulturaMsg"]
+        </div>
+    }
+
+    @if (Model?.Cultura?.Id != Guid.Empty)
+    {
+        <br />
+        <div class="card pt-3" style="border-radius: 15px; border-color: #e9ecef">
+            <div class="card-header" style="background: var(--color-heading); color: #fff; border-radius: 15px 15px 0 0;">
+                <i class="bi bi-diagram-3 me-1"></i> Grupos de Maturação e Variedades — @Model.Cultura.Nome
+            </div>
+            <div class="card-body" style="color: var(--color-heading)">
+
+                @* Novo grupo *@
+                <form asp-controller="Cultura" asp-action="SalvarGrupo" method="post" class="mb-3">
+                    <input type="hidden" name="culturaId" value="@Model.Cultura.Id" />
+                    <input type="hidden" name="id" value="" />
+                    <div class="input-group">
+                        <input type="text" name="nome" class="form-control" placeholder="Nome do novo grupo (ex.: GRUPO - A)" required maxlength="100" />
+                        <button type="submit" class="btn btn-primary rounded-pill px-4">
+                            <i class="bi bi-plus-lg me-1"></i> Adicionar Grupo
+                        </button>
+                    </div>
+                </form>
+
+                @if (Model.Grupos == null || !Model.Grupos.Any())
+                {
+                    <p class="text-muted">Nenhum grupo cadastrado para esta cultura.</p>
+                }
+                else
+                {
+                    @foreach (var grupo in Model.Grupos)
+                    {
+                        <div class="border rounded p-3 mb-2" style="background: #f8f9fa;">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <strong><i class="bi bi-folder2-open text-primary me-1"></i> @grupo.GrupoMaturacao</strong>
+                                <form asp-controller="Cultura" asp-action="ExcluirGrupo" method="post"
+                                      onsubmit="return confirm('Excluir o grupo @grupo.GrupoMaturacao e todas as suas variedades?');">
+                                    <input type="hidden" name="id" value="@grupo.Id" />
+                                    <input type="hidden" name="culturaId" value="@Model.Cultura.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill">
+                                        <i class="bi bi-trash"></i> Excluir grupo
+                                    </button>
+                                </form>
+                            </div>
+
+                            @* Variedades *@
+                            <div class="mt-2">
+                                @if (grupo.Variedades == null || !grupo.Variedades.Any(v => !v.Excluido))
+                                {
+                                    <span class="text-muted" style="font-size:0.9rem;">Nenhuma variedade.</span>
+                                }
+                                else
+                                {
+                                    @foreach (var variedade in grupo.Variedades.Where(v => !v.Excluido).OrderBy(v => v.Nome))
+                                    {
+                                        <span class="badge bg-secondary me-1 mb-1" style="font-size:0.85rem; padding: 6px 8px;">
+                                            <i class="bi bi-tag-fill me-1"></i>@variedade.Nome
+                                            <form asp-controller="Cultura" asp-action="ExcluirVariedade" method="post"
+                                                  style="display:inline;"
+                                                  onsubmit="return confirm('Excluir a variedade @variedade.Nome?');">
+                                                <input type="hidden" name="id" value="@variedade.Id" />
+                                                <input type="hidden" name="culturaId" value="@Model.Cultura.Id" />
+                                                <button type="submit" class="btn-close btn-close-white" style="font-size:0.65em; vertical-align: middle;" aria-label="Excluir"></button>
+                                            </form>
+                                        </span>
+                                    }
+                                }
+                            </div>
+
+                            @* Nova variedade neste grupo *@
+                            <form asp-controller="Cultura" asp-action="SalvarVariedade" method="post" class="mt-2">
+                                <input type="hidden" name="grupoId" value="@grupo.Id" />
+                                <input type="hidden" name="id" value="" />
+                                <input type="hidden" name="culturaId" value="@Model.Cultura.Id" />
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="nome" class="form-control" placeholder="Nova variedade (ex.: VARIEDADE I)" required maxlength="100" />
+                                    <button type="submit" class="btn btn-outline-primary">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
 </div>

@@ -56,6 +56,7 @@ namespace MCR.API.Services.Implementations
                 return validacoes;
 
             entity.Ativo = true;
+            entity.Logo ??= "";
 
             _context.SeguradoraEntity.Add(entity);
             var retorno = await _context.SaveChangesAsync();
@@ -88,6 +89,7 @@ namespace MCR.API.Services.Implementations
                 return entity;
             }
             entity.Ativo = true;
+            entity.Logo ??= "";
             _context.Entry(entity).State = EntityState.Modified;
             var retorno = await _context.SaveChangesAsync();
 

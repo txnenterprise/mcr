@@ -8,19 +8,19 @@ $(document).ready(function () {
     });
     $("#CPF").on("input", function () {
         let value = $(this).val();
-        value = value.replace(/\D/g, ""); // Remove caracteres n�o num�ricos
+        value = value.replace(/\D/g, ""); // Remove caracteres não numéricos
         value = value.substring(0, 11);
 
-        // Formata��o do CPF
+        // Formatação do CPF
         value = value.replace(/(\d{3})(\d{3})(\d{1,3})/, "$1.$2.$3");
         value = value.replace(/(\d{3})(\d{1,3})$/, "$1-$2");
 
         // Atualiza o valor no campo de entrada
         $(this).val(value);
 
-        // Realiza a valida��o apenas se o CPF tiver 11 d�gitos
+        // Realiza a validação apenas se o CPF tiver 11 dígitos
         if (value.length === 14 && !validarCPF(value)) {
-            alert("CPF inv�lido. Por favor, insira um CPF v�lido.");
+            alert("CPF inválido. Por favor, insira um CPF válido.");
             $("#CPF").val("");
         }
     });

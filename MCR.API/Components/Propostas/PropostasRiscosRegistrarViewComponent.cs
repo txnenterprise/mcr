@@ -50,6 +50,28 @@ namespace MCR.API.Components.Propostas
                     UF = v.Propriedade?.Estado,
                     AreaTotal = v.Propriedade?.SomaAreaTotalTalhao
                 }).ToList();
+
+                // Área real: soma dos talhões ativos (o campo armazenado pode estar desatualizado)
+                var propIds = dto.Riscos
+                    .Where(r => r.PropriedadeId != Guid.Empty)
+                    .Select(r => r.PropriedadeId)
+                    .Distinct()
+                    .ToList();
+
+                if (propIds.Any())
+                {
+                    var somas = await _context.Talhoes
+                        .Where(t => propIds.Contains(t.PropriedadeId) && t.Ativo && !t.Excluido)
+                        .GroupBy(t => t.PropriedadeId)
+                        .Select(g => new { PropriedadeId = g.Key, Soma = g.Sum(t => t.Area) })
+                        .ToDictionaryAsync(x => x.PropriedadeId, x => x.Soma);
+
+                    foreach (var risco in dto.Riscos)
+                    {
+                        if (risco.PropriedadeId != Guid.Empty && somas.TryGetValue(risco.PropriedadeId, out var soma))
+                            risco.AreaTotal = soma;
+                    }
+                }
             }
 
             return View(dto);

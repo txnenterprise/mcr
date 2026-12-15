@@ -15,6 +15,7 @@ namespace MCR.API.Services.Interfaces
     {
         Task<IEnumerable<PropostasDocumentosEntity>> ListarPorPropostaAsync(Guid propostaId);
         Task<PropostasDocumentosEntity> UploadDocumentoAsync(Guid propostaId, string nome, string contentType, byte[] conteudo, Guid usuarioId, string? statusProposta = null);
+        Task<PropostasDocumentosEntity?> CadastrarDocumentoAsync(Guid propostaId, string tipoDocumento, string arquivoBase64, string arquivoNome, Guid usuarioId);
         Task<bool> ExcluirDocumentoAsync(Guid id);
         Task<(byte[] Conteudo, string Nome, string ContentType)> DownloadDocumentoAsync(Guid id);
     }

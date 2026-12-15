@@ -13,13 +13,15 @@ namespace MCR.API.Controllers
     {
         private readonly IUsuarioService _usuarioService;
         private readonly IValidacaoLimiteService _validacaoLimiteService;
+        private readonly IUsuarioEstruturaNegocioService _estruturaService;
         private readonly UserManager<UsuarioEntity> _userManager;
         private readonly ILogger<UsuarioPageController> _logger;
 
-        public UsuarioPageController(IUsuarioService usuarioService, IValidacaoLimiteService validacaoLimiteService, UserManager<UsuarioEntity> userManager, ILogger<UsuarioPageController> logger)
+        public UsuarioPageController(IUsuarioService usuarioService, IValidacaoLimiteService validacaoLimiteService, IUsuarioEstruturaNegocioService estruturaService, UserManager<UsuarioEntity> userManager, ILogger<UsuarioPageController> logger)
         {
             _usuarioService = usuarioService;
             _validacaoLimiteService = validacaoLimiteService;
+            _estruturaService = estruturaService;
             _userManager = userManager;
             _logger = logger;
         }
@@ -32,6 +34,26 @@ namespace MCR.API.Controllers
 
             var retorno = (await _usuarioService.ObterTodosPaginadoAsync(pesquisaNome, pesquisaEmail, page, pageSize)).ToList();
             retorno = retorno.Where(u => perfisPermitidos.Contains(u.Role)).ToList();
+
+            // Consultor: vê APENAS os assistentes que ele próprio criou (vínculo criador → assistente)
+            if (perfilLogado == "Consultor")
+            {
+                var meuIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                if (Guid.TryParse(meuIdClaim, out var meuId))
+                {
+                    var criadosPorMim = retorno
+                        .Where(u => u.Role == "Assistente"
+                                    && u.UsuarioEstruturaNegocio != null
+                                    && u.UsuarioEstruturaNegocio.Any(e => e.UsuarioCriadorId == meuId))
+                        .Select(u => u.Id)
+                        .ToHashSet();
+                    retorno = retorno.Where(u => criadosPorMim.Contains(u.Id)).ToList();
+                }
+                else
+                {
+                    retorno = new List<UsuarioEntity>();
+                }
+            }
 
             var lista = retorno.Select(u =>
             {
@@ -46,6 +68,7 @@ namespace MCR.API.Controllers
                     Bloqueado = u.LockoutEnabled && u.LockoutEnd.HasValue && u.LockoutEnd > System.DateTimeOffset.UtcNow,
                     PerfilAcesso = u.Role,
                     Corretora = en?.Corretora?.NomeFantasia ?? string.Empty,
+                    Canal = en?.Canal?.RazaoSocial ?? en?.Canal?.NomeFantasia ?? string.Empty,
                     PontoAtendimento = en?.PontoAtendimento?.NomeFantasia ?? string.Empty
                 };
             }).ToList();
@@ -75,6 +98,22 @@ namespace MCR.API.Controllers
             {
                 if (!ModelState.IsValid)
                     return Json(new { success = false, message = "Verifique os campos obrigatórios." });
+
+                // ===== Regras de criação por perfil =====
+                var perfilLogado = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
+                var perfisCriaveis = ObterPerfisCriaveis(perfilLogado);
+                if (!perfisCriaveis.Contains(model.PerfilAcesso))
+                    return Json(new { success = false, message = $"O perfil \"{perfilLogado}\" não pode criar usuários com o perfil \"{model.PerfilAcesso}\"." });
+
+                // Corretor: só pode vincular usuários aos canais que são dele
+                var linhasIni = model.EstruturaNegocio ?? new List<MCR.API.Entities.UsuarioEstruturaNegocioDTO>();
+                if (perfilLogado == "Corretor" && linhasIni.Any())
+                {
+                    var (_, meusCanais, _) = await _estruturaService.ObterUsuarioPermissoes();
+                    var canaisDoCorretor = meusCanais ?? new List<Guid>();
+                    if (linhasIni.Any(l => l.CanalId.HasValue && !canaisDoCorretor.Contains(l.CanalId.Value)))
+                        return Json(new { success = false, message = "Corretor só pode vincular usuários aos canais que são seus (conforme sua estrutura de negócios)." });
+                }
 
                 // '*' proibido: toda linha da estrutura deve ter Corretora, Canal e PA
                 var linhas = model.EstruturaNegocio ?? new List<MCR.API.Entities.UsuarioEstruturaNegocioDTO>();
@@ -135,12 +174,41 @@ namespace MCR.API.Controllers
                     LoginProvider = "Local"
                 };
 
+                // Vínculo consultor ↔ assistente (combobox exibido só para perfil Assistente)
+                Guid? vinculoLider = null;
+                if (model.PerfilAcesso == "Assistente")
+                {
+                    if (model.ConsultorVinculoId.HasValue && model.ConsultorVinculoId.Value != Guid.Empty)
+                    {
+                        var consultor = await _usuarioService.ObterPorIdAsync(model.ConsultorVinculoId.Value);
+                        if (consultor == null || consultor.Role != "Consultor")
+                            return Json(new { success = false, message = "Consultor vinculado inválido — selecione um usuário com perfil Consultor." });
+
+                        // Para não-admin: o consultor precisa estar visível (mesmo canal)
+                        if (perfilLogado != "Administrador")
+                        {
+                            var (_, meusCanais, _) = await _estruturaService.ObterUsuarioPermissoes();
+                            var canaisDoConsultor = await _usuarioService.ObterCanaisDoUsuarioAsync(consultor.Id);
+                            var podeVincular = (meusCanais ?? new List<Guid>()).Any() && canaisDoConsultor.Any(c => (meusCanais ?? new List<Guid>()).Contains(c));
+                            if (!podeVincular)
+                                return Json(new { success = false, message = "O consultor selecionado não está no seu canal — selecione um consultor do seu canal." });
+                        }
+                        vinculoLider = consultor.Id;
+                    }
+                    else if (perfilLogado == "Consultor")
+                    {
+                        // Consultor criando assistente sem escolher: vínculo consigo mesmo
+                        if (Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var meuIdProprio))
+                            vinculoLider = meuIdProprio;
+                    }
+                }
+
                 var cadastro = await _usuarioService.CadastrarAsync(entity, model.Password, model.PerfilAcesso);
 
                 if (cadastro.Success)
                 {
                     // A corretora/estrutura SEMPRE é salva junto do cadastro (antes só criava o Identity)
-                    var (estOk, estMsg) = await _usuarioService.SalvarEstruturaInicialAsync(entity.Id, linhas);
+                    var (estOk, estMsg) = await _usuarioService.SalvarEstruturaInicialAsync(entity.Id, linhas, vinculoLider);
                     if (!estOk)
                         return Json(new { success = false, message = "Usuário criado, mas a estrutura não foi salva: " + estMsg + " Edite o usuário para corrigir." });
 
@@ -166,6 +234,14 @@ namespace MCR.API.Controllers
         [HttpGet("Editar/{id}")]
         public async Task<IActionResult> Editar(Guid id)
         {
+            // Só pode editar quem está abaixo na hierarquia (regra do serviço)
+            var meuIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (Guid.TryParse(meuIdStr, out var meuId) && !await _usuarioService.PodeEditarUsuarioAsync(id, meuId))
+            {
+                TempData["Error"] = "Você só pode editar usuários abaixo de você na hierarquia.";
+                return RedirectToAction(nameof(Index));
+            }
+
             var usuario = await _usuarioService.ObterPorIdAsync(id);
             ViewBag.UserId = id;
             return View("~/Views/Usuario/Editar.cshtml", usuario);
@@ -180,6 +256,11 @@ namespace MCR.API.Controllers
                     return Json(new { success = false, message = "Perfil de acesso é obrigatório." });
 
                 var usuarioId = Guid.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
+
+                // Só pode editar quem está abaixo na hierarquia
+                if (Guid.TryParse(model.Id, out var alvoId) && !await _usuarioService.PodeEditarUsuarioAsync(alvoId, usuarioId))
+                    return Json(new { success = false, message = "Você só pode editar usuários abaixo de você na hierarquia." });
+
                 var result = await _usuarioService.AlterarUsuarioAsync(model, usuarioId);
                 return Json(new { success = result.Sucesso, message = result.Mensagem });
             }
@@ -278,12 +359,29 @@ namespace MCR.API.Controllers
 
         private static List<string> ObterPerfisPermitidos(string? perfilLogado)
         {
+            // Hierarquia: Administrador → Corretor → Gestor do Canal → Consultor → Assistente
+            // Cada perfil visualiza/edita APENAS quem está abaixo dele na cadeia.
             return perfilLogado switch
             {
                 "Administrador" => new List<string> { "Administrador", "Corretor", "Gestor do Canal", "Consultor", "Assistente" },
-                "Corretor" => new List<string> { "Corretor", "Gestor do Canal", "Consultor", "Assistente" },
-                "Gestor do Canal" => new List<string> { "Gestor do Canal", "Consultor", "Assistente" },
-                "Consultor" => new List<string> { "Consultor", "Assistente" },
+                "Corretor" => new List<string> { "Gestor do Canal", "Consultor", "Assistente" },
+                "Gestor do Canal" => new List<string> { "Consultor", "Assistente" },
+                "Consultor" => new List<string> { "Assistente" }, // + filtro por criador no Index
+                _ => new List<string>()
+            };
+        }
+
+        /// <summary>
+        /// Perfis que o usuário logado PODE criar (regra de hierarquia de cadastro).
+        /// </summary>
+        private static List<string> ObterPerfisCriaveis(string? perfilLogado)
+        {
+            return perfilLogado switch
+            {
+                "Administrador" => new List<string> { "Administrador", "Corretor", "Gestor do Canal", "Consultor", "Assistente" },
+                "Corretor" => new List<string> { "Gestor do Canal", "Consultor", "Assistente" },
+                "Gestor do Canal" => new List<string> { "Consultor", "Assistente" },
+                "Consultor" => new List<string> { "Assistente" },
                 _ => new List<string>()
             };
         }

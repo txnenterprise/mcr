@@ -29,6 +29,21 @@ namespace MCR.API.Controllers
             _context = context;
         }
 
+        /// <summary>
+        /// Soma VIVA da área dos talhões ativos por propriedade (fonte verdadeira para exibição).
+        /// </summary>
+        private async Task<Dictionary<Guid, decimal>> ObterSomasTalhoesAsync(IEnumerable<Guid> propriedadeIds)
+        {
+            var ids = propriedadeIds.Distinct().ToList();
+            if (!ids.Any()) return new Dictionary<Guid, decimal>();
+
+            return await _context.Talhoes
+                .Where(t => ids.Contains(t.PropriedadeId) && t.Ativo && !t.Excluido)
+                .GroupBy(t => t.PropriedadeId)
+                .Select(g => new { g.Key, Soma = g.Sum(t => t.Area) })
+                .ToDictionaryAsync(x => x.Key, x => x.Soma);
+        }
+
         public async Task<IActionResult> Index(string pesquisaNome, string pesquisaCPF, string pesquisaAtivoInativo, int page = 1, int pageSize = 10)
         {
             bool? ativo = pesquisaAtivoInativo switch
@@ -53,6 +68,8 @@ namespace MCR.API.Controllers
             return View(model);
         }
 
+        [HttpGet]
+        [Authorize(Roles = "Administrador, Consultor, Assistente")]
         public async Task<IActionResult> Cadastrar()
         {
             var faixasRenda = await _clienteService.ObterFaixasRendaAsync();
@@ -76,6 +93,7 @@ namespace MCR.API.Controllers
 
         [HttpPost]
         [RequestSizeLimit(52428800)]
+        [Authorize(Roles = "Administrador, Consultor, Assistente")]
         public async Task<IActionResult> Cadastrar(ViewModels.ClienteModel model)
         {
             try
@@ -148,7 +166,17 @@ namespace MCR.API.Controllers
             var selectedItemsJson = "";
             if (cliente.Propriedades != null && cliente.Propriedades.Any())
             {
-                selectedItemsJson = System.Text.Json.JsonSerializer.Serialize(cliente.Propriedades.Select(p => new { id = p.Id.ToString(), nome = p.Nome, endereco = p.Endereco, cidade = p.Cidade, estado = p.Estado, areaTotal = p.SomaAreaTotalTalhao }));
+                // Área Total: soma VIVA dos talhões ativos (não o campo armazenado, que pode estar desatualizado)
+                var somas = await ObterSomasTalhoesAsync(cliente.Propriedades.Select(p => p.Id));
+                selectedItemsJson = System.Text.Json.JsonSerializer.Serialize(cliente.Propriedades.Select(p => new
+                {
+                    id = p.Id.ToString(),
+                    nome = p.Nome,
+                    endereco = p.Endereco,
+                    cidade = p.Cidade,
+                    estado = p.Estado,
+                    areaTotal = somas.TryGetValue(p.Id, out var s) ? s : p.SomaAreaTotalTalhao
+                }));
             }
 
             var model = new ViewModels.ClienteModel
@@ -222,7 +250,7 @@ namespace MCR.API.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> CadastrarPropriedade([FromForm] PropriedadeEntity propriedade)
+        public async Task<IActionResult> CadastrarPropriedade([FromForm] PropriedadeEntity propriedade, [FromForm] Guid? clienteId = null)
         {
             try
             {
@@ -265,6 +293,19 @@ namespace MCR.API.Controllers
 
                 if (cadastro.Sucesso)
                 {
+                    // Vincular imediatamente ao cliente quando informado (modal na tela Gerenciar)
+                    if (clienteId.HasValue && clienteId.Value != Guid.Empty)
+                    {
+                        try
+                        {
+                            await _clienteService.VincularPropriedadeAsync(clienteId.Value, cadastro.Id);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"[Cliente] Propriedade {cadastro.Id} criada, vínculo com cliente {clienteId} falhou: {ex.Message}");
+                        }
+                    }
+
                     return Json(new
                     {
                         success = true,
@@ -357,6 +398,10 @@ namespace MCR.API.Controllers
 
                 if (propriedade != null && propriedade.Sucesso)
                 {
+                    // Área Total: soma VIVA dos talhões ativos
+                    var somas = await ObterSomasTalhoesAsync(new[] { propriedade.Id });
+                    var somaExibida = somas.TryGetValue(propriedade.Id, out var st) ? st : propriedade.SomaAreaTotalTalhao;
+
                     return Json(new
                     {
                         success = true,
@@ -364,7 +409,7 @@ namespace MCR.API.Controllers
                         {
                             id = propriedade.Id.ToString(),
                             nome = propriedade.Nome,
-                            somaAreaTotalTalhao = propriedade.SomaAreaTotalTalhao,
+                            somaAreaTotalTalhao = somaExibida,
                             matriculaLote = propriedade.MatriculaLote,
                             cadastroAmbientalRural = propriedade.CadastroAmbientalRural,
                             cep = propriedade.CEP,

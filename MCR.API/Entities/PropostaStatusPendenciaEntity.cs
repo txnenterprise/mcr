@@ -1,6 +1,6 @@
 namespace MCR.API.Entities;
 
-// Status: Proposta com pendência
+// Status: Proposta com pendÃªncia
 public class PropostaStatusPendenciaEntity : PropostasStatusEntity
 {
     public string UploadArquivo { get; set; } // URL do upload

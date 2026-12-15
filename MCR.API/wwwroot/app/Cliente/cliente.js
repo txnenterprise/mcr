@@ -364,16 +364,53 @@ var clienteJS = {
 
     updateHiddenField: function () {
         const itemsArray = Array.from(window.selectedItems).map(id => {
-            const row = document.querySelector(`#tblPropriedadesSelecionadas tbody tr[data-id="${id}"]`);
+            const row = document.querySelector(`#tblPropriedadesSelecionadas tr[data-id="${id}"]`);
             return {
                 id: id,
                 nome: row ? row.dataset.nome : "",
                 endereco: row ? row.dataset.endereco : "",
                 cidade: row ? row.dataset.cidade : "",
-                estado: row ? row.dataset.estado : ""
+                estado: row ? row.dataset.estado : "",
+                areaTotal: row && row.dataset.areaTotal ? Number(row.dataset.areaTotal) : null
             };
         });
         window.hiddenField.value = JSON.stringify(itemsArray); // Atualizar o campo oculto
+    },
+
+    // Recarrega a soma VIVA da área dos talhões da propriedade e atualiza
+    // a linha na grid "Propriedades Vinculadas" SEM recarregar a página.
+    atualizarAreaPropriedadeNaGrid: function (propriedadeId) {
+        if (!propriedadeId) return Promise.resolve();
+        return fetch(`/Cliente/ObterPropriedadeParaGerenciar?id=${propriedadeId}`)
+            .then(r => r.json())
+            .then(data => {
+                if (!data.success || !data.propriedade) return;
+                const soma = Number(data.propriedade.somaAreaTotalTalhao || 0);
+                const row = document.querySelector(`#tblPropriedadesSelecionadas tbody tr[data-id="${propriedadeId}"]`);
+                if (row) {
+                    row.dataset.areaTotal = soma;
+                    const cels = row.querySelectorAll("td");
+                    // 3ª coluna = Área Total (ha)
+                    if (cels.length >= 3) {
+                        cels[2].textContent = soma > 0
+                            ? new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(soma)
+                            : "-";
+                    }
+                }
+                // Sincroniza o JSON do campo oculto (mantém consistência caso algo re-renderize)
+                try {
+                    const hf = window.hiddenField;
+                    if (hf && hf.value) {
+                        const arr = JSON.parse(hf.value || "[]");
+                        const alvo = arr.find(x => String(x.id) === String(propriedadeId));
+                        if (alvo) {
+                            alvo.areaTotal = soma;
+                            hf.value = JSON.stringify(arr);
+                        }
+                    }
+                } catch (e) { /* json inválido: ignora */ }
+            })
+            .catch(err => console.warn("Erro ao atualizar área na grid:", err));
     },
 
     // Configuração de validação e envio do formulário via FormData (suporta PDFs grandes)
@@ -565,6 +602,88 @@ var clienteJS = {
                     console.error("Erro ao carregar municípios:", err);
                     modalCidadeSelect.innerHTML = '<option value="">Erro ao carregar municípios</option>';
                 }
+            });
+        }
+
+        // ===== Modal GERENCIAR Propriedade: UF primeiro, depois cidades =====
+        const gEstadoSelect = document.getElementById("modalPropriedadeEstado");
+        const gCidadeSelect = document.getElementById("modalPropriedadeCidade");
+        if (gEstadoSelect && gCidadeSelect) {
+            gEstadoSelect.addEventListener("change", async function () {
+                const estado = this.value;
+                if (!estado) {
+                    gCidadeSelect.innerHTML = '<option value="">Selecione primeiro um estado</option>';
+                    gCidadeSelect.disabled = true;
+                    return;
+                }
+                gCidadeSelect.disabled = false;
+                try {
+                    gCidadeSelect.innerHTML = '<option value="">Carregando...</option>';
+                    const municipios = await carregarMunicipios(estado);
+                    gCidadeSelect.innerHTML = '<option value="">Selecione o município</option>';
+                    municipios.forEach(function (m) {
+                        const opt = document.createElement("option");
+                        opt.value = m.nome;
+                        opt.textContent = m.nome;
+                        gCidadeSelect.appendChild(opt);
+                    });
+                } catch (err) {
+                    console.error("Erro ao carregar municípios (gerenciar):", err);
+                    gCidadeSelect.innerHTML = '<option value="">Erro ao carregar municípios</option>';
+                }
+            });
+        }
+
+        // ===== Modal GERENCIAR Propriedade: CEP preenche endereço + UF + cidade =====
+        const gCEP = document.getElementById("modalPropriedadeCEP");
+        if (gCEP) {
+            gCEP.addEventListener("blur", function () {
+                const cep = this.value.replace(/\D/g, "");
+                if (cep.length !== 8) return;
+                const gEndereco = document.getElementById("modalPropriedadeEndereco");
+                const gBairro = document.getElementById("modalPropriedadeBairro");
+                if (gEndereco) gEndereco.value = "...";
+                if (gBairro) gBairro.value = "...";
+                fetch("https://viacep.com.br/ws/" + cep + "/json/")
+                    .then(function (r) { return r.json(); })
+                    .then(async function (dados) {
+                        if (dados && !dados.erro) {
+                            if (gEndereco) gEndereco.value = dados.logradouro || "";
+                            if (gBairro) gBairro.value = dados.bairro || "";
+                            if (gEstadoSelect && dados.uf) {
+                                gEstadoSelect.value = dados.uf;
+                                gEstadoSelect.dispatchEvent(new Event("change"));
+                                // Aguardar carregamento e selecionar município vindo do CEP
+                                const localidade = (dados.localidade || "").trim();
+                                const normalizar = function (s) { return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); };
+                                const aguardarMunicipios = function (tentativas) {
+                                    if (!gCidadeSelect) return;
+                                    const temOpcoes = gCidadeSelect.options.length > 1;
+                                    if (temOpcoes) {
+                                        for (let i = 0; i < gCidadeSelect.options.length; i++) {
+                                            const opt = gCidadeSelect.options[i];
+                                            if (localidade && (opt.value === localidade || normalizar(opt.value) === normalizar(localidade))) {
+                                                gCidadeSelect.selectedIndex = i;
+                                                break;
+                                            }
+                                        }
+                                    } else if (tentativas > 0) {
+                                        setTimeout(function () { aguardarMunicipios(tentativas - 1); }, 150);
+                                    }
+                                };
+                                setTimeout(function () { aguardarMunicipios(20); }, 200);
+                            }
+                        } else {
+                            if (gEndereco) gEndereco.value = "";
+                            if (gBairro) gBairro.value = "";
+                            alert("CEP não encontrado.");
+                        }
+                    })
+                    .catch(function () {
+                        if (gEndereco) gEndereco.value = "";
+                        if (gBairro) gBairro.value = "";
+                        alert("Erro ao consultar CEP.");
+                    });
             });
         }
 
@@ -791,6 +910,23 @@ var clienteJS = {
             val('modalCidade'),
             val('modalEstado'),
             val('modalCEP'),
+        ].filter(Boolean);
+        return partes.join(', ');
+    },
+
+    /** Endereço do formulário de cliente (tela Cliente/Cadastrar e Cliente/Gerenciar). */
+    montarEnderecoCliente: function () {
+        const val = (id) => {
+            const el = document.getElementById(id);
+            return el && el.value ? String(el.value).trim() : '';
+        };
+        const partes = [
+            val('Endereco'),
+            val('Numero'),
+            val('Bairro'),
+            val('Cidade'),
+            val('Estado'),
+            val('CEP'),
         ].filter(Boolean);
         return partes.join(', ');
     },
@@ -1048,6 +1184,12 @@ var clienteJS = {
             }
         }
 
+        // Fallback: endereço do cliente (Cliente/Cadastrar e Cliente/Gerenciar)
+        const fullCliente = this.montarEnderecoCliente();
+        if (fullCliente) {
+            return fullCliente;
+        }
+
         return "";
     },
 
@@ -1061,15 +1203,23 @@ var clienteJS = {
             return;
         }
 
+        // Propagar cidade/estado do cliente para validação do polígono (se a propriedade não definiu)
+        if (!window.propriedadeCidade) {
+            const cid = document.getElementById('Cidade');
+            const est = document.getElementById('Estado');
+            window.propriedadeCidade = cid && cid.value ? cid.value.trim() : '';
+            window.propriedadeEstado = est && est.value ? est.value.trim() : '';
+        }
+
         const modalPropertyAddressInput = document.getElementById("modalPropertyAddress");
         if (modalPropertyAddressInput) {
             modalPropertyAddressInput.value = address;
         }
 
         const geocoder = new google.maps.Geocoder();
-        geocoder.geocode({ address: address, region: "br" }, (results, status) => {
+        const aplicarResultado = (results, status) => {
             if (status !== google.maps.GeocoderStatus.OK || !results || !results.length) {
-                return;
+                return false;
             }
 
             const result = results[0];
@@ -1108,6 +1258,26 @@ var clienteJS = {
                     } else if (z > 18) {
                         this.modalMap.setZoom(18);
                     }
+                });
+            }
+            return true;
+        };
+
+        geocoder.geocode({ address: address, region: "br" }, (results, status) => {
+            if (aplicarResultado(results, status)) {
+                return;
+            }
+            // Fallback: tentar apenas Cidade, UF (endereço completo pode não geocodificar)
+            const cidEl = document.getElementById('Cidade');
+            const estEl = document.getElementById('Estado');
+            const cidade = (cidEl && cidEl.value ? cidEl.value.trim() : '') ||
+                (window.propriedadeCidade || '');
+            const estado = (estEl && estEl.value ? estEl.value.trim() : '') ||
+                (window.propriedadeEstado || '');
+            const cidadeUf = [cidade, estado].filter(Boolean).join(', ');
+            if (cidadeUf && cidadeUf.toLowerCase() !== address.toLowerCase()) {
+                geocoder.geocode({ address: cidadeUf, region: "br" }, (r2, s2) => {
+                    aplicarResultado(r2, s2);
                 });
             }
         });
@@ -1371,7 +1541,7 @@ var clienteJS = {
 
         // Dados da propriedade
         formData.append("Nome", document.getElementById("modalNome").value);
-        formData.append("SomaAreaTotalTalhao", document.getElementById("modalSomaAreaTotalTalhao").value);
+        formData.append("SomaAreaTotalTalhao", clienteJS.normalizarDecimal(document.getElementById("modalSomaAreaTotalTalhao").value));
         formData.append("MatriculaLote", document.getElementById("modalMatriculaLote").value);
         formData.append("CadastroAmbientalRural", document.getElementById("modalCadastroAmbientalRural").value);
         formData.append("CEP", document.getElementById("modalCEP").value);
@@ -1380,6 +1550,12 @@ var clienteJS = {
         formData.append("Numero", document.getElementById("modalNumero").value);
         formData.append("Cidade", document.getElementById("modalCidade").value);
         formData.append("Estado", document.getElementById("modalEstado").value);
+
+        // Cliente atual (tela /Cliente/Gerenciar/{id}) — permite vínculo imediato no servidor
+        const matchCliente = window.location.pathname.match(/\/Cliente\/Gerenciar\/([0-9a-fA-F-]{36})/);
+        if (matchCliente) {
+            formData.append("clienteId", matchCliente[1]);
+        }
 
         // Imagem geral dos talhões é opcional (campo removido do modal)
         const modalImageUpload = document.getElementById("modalImageUpload");
@@ -1422,6 +1598,10 @@ var clienteJS = {
                     const selectedItems = new Set(JSON.parse(document.getElementById("selectedItems").value || "[]").map(item => item.id));
                     if (!selectedItems.has(novaPropriedade.id)) {
                         selectedItems.add(novaPropriedade.id);
+                        // Manter em sincronia com o Set global (senão updateHiddenField() apaga a nova propriedade)
+                        if (window.selectedItems) {
+                            window.selectedItems.add(novaPropriedade.id);
+                        }
 
                         const newRow = document.createElement("tr");
                         newRow.dataset.id = novaPropriedade.id;
@@ -1517,7 +1697,7 @@ var clienteJS = {
         formData.append("ClassificacaoSolo", document.getElementById("modalClassificacaoSoloAD").value);
         formData.append("Latitude", document.getElementById("modalLatitude").value);
         formData.append("Longitude", document.getElementById("modalLongitude").value);
-        formData.append("Area", document.getElementById("modalArea").value);
+        formData.append("Area", this.normalizarDecimal(document.getElementById("modalArea").value));
         formData.append("RoteiroAcesso", document.getElementById("modalRoteiroAcesso").value);
         formData.append("ImagemTalhao", document.getElementById("modalMapScreenshot").src);
         formData.append("KmlTalhao", document.getElementById("modalKmlOutput").value);
@@ -1538,6 +1718,8 @@ var clienteJS = {
                         self.fecharModalTalhao();
                         self.limparFormularioModalTalhao();
                     });
+                    // Atualiza a Área Total na grid "Propriedades Vinculadas" sem recarregar a página
+                    self.atualizarAreaPropriedadeNaGrid(propriedadeId);
                 } else {
                     notify.error("Erro ao Cadastrar Talhão", data.message || "Ocorreu um erro ao cadastrar o talhão.");
                 }
@@ -1551,6 +1733,31 @@ var clienteJS = {
                 btnSalvarTalhao.disabled = false;
                 btnSalvarTalhao.textContent = "Salvar Talhão";
             });
+    },
+
+    // Normaliza decimal para o model binding do servidor (cultura pt-BR: vírgula = decimal, ponto = milhar).
+    // Regra: o servidor lê "36,40" = 36.40; se mandar "36.40" ele lê 3640 (ponto = milhar) — por isso
+    // todo valor sai daqui SEMPRE com vírgula decimal:
+    //   "36.40" (toFixed do polígono) → "36,40"
+    //   "1.234,56" (pt-BR completo)   → "1234,56"
+    //   "36,40" (já pt-BR)            → mantém
+    //   "1234" (inteiro digitado)     → mantém
+    normalizarDecimal: function (valor) {
+        var s = String(valor == null ? "" : valor).trim();
+        if (!s) return s;
+        // pt-BR completo com milhar e decimal: remove só os pontos de milhar
+        if (s.indexOf(',') >= 0 && s.indexOf('.') >= 0) return s.replace(/\./g, '');
+        // já está em formato pt-BR (vírgula decimal)
+        if (s.indexOf(',') >= 0) return s;
+        // só ponto: "36.40" (toFixed do polígono) → "36,40"; "1.234" (milhar) → "1234"
+        if (s.indexOf('.') >= 0) {
+            var partes = s.split('.');
+            if (partes.length === 2 && partes[1].length <= 2 && !(partes[1].length === 3)) {
+                return partes[0] + ',' + partes[1]; // decimal:36.40 → 36,40
+            }
+            return s.replace(/\./g, ''); // milhar: 1.234 → 1234
+        }
+        return s;
     },
 
     // Funções para o modal de gerenciar propriedades
@@ -1587,8 +1794,43 @@ var clienteJS = {
         document.getElementById('modalPropriedadeEndereco').value = propriedade.endereco || '';
         document.getElementById('modalPropriedadeBairro').value = propriedade.bairro || '';
         document.getElementById('modalPropriedadeNumero').value = propriedade.numero || '';
-        document.getElementById('modalPropriedadeCidade').value = propriedade.cidade || '';
-        document.getElementById('modalPropriedadeEstado').value = propriedade.estado || '';
+        // UF/Cidade são selects (cascata): carregar municípios da UF antes de marcar a cidade
+        const ufProp = (propriedade.estado || '').trim();
+        const cidadeProp = (propriedade.cidade || '').trim();
+        const selEstado = document.getElementById('modalPropriedadeEstado');
+        const selCidade = document.getElementById('modalPropriedadeCidade');
+        if (selEstado) selEstado.value = ufProp;
+        if (selCidade) {
+            selCidade.innerHTML = '<option value="">Selecione primeiro um estado</option>';
+            selCidade.disabled = true;
+            if (ufProp && typeof carregarMunicipios === "function") {
+                selCidade.disabled = false;
+                selCidade.innerHTML = '<option value="">Carregando...</option>';
+                carregarMunicipios(ufProp).then(function (municipios) {
+                    selCidade.innerHTML = '<option value="">Selecione o município</option>';
+                    const normalizar = function (s) { return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); };
+                    municipios.forEach(function (m) {
+                        const opt = document.createElement("option");
+                        opt.value = m.nome;
+                        opt.textContent = m.nome;
+                        if (cidadeProp && (m.nome === cidadeProp || normalizar(m.nome) === normalizar(cidadeProp))) {
+                            opt.selected = true;
+                        }
+                        selCidade.appendChild(opt);
+                    });
+                    // Se a cidade gravada não está na lista (ex.: acento legado), inclui como está
+                    if (cidadeProp && !selCidade.value) {
+                        const opt = document.createElement("option");
+                        opt.value = cidadeProp;
+                        opt.textContent = cidadeProp;
+                        opt.selected = true;
+                        selCidade.appendChild(opt);
+                    }
+                }).catch(function () {
+                    selCidade.innerHTML = '<option value="">Erro ao carregar municípios</option>';
+                });
+            }
+        }
         document.getElementById('modalPropriedadeAtivo').value = propriedade.ativo ? "true" : "false";
         document.getElementById('modalPropriedadeExcluido').value = propriedade.excluido ? "true" : "false";
         var modalPropertyAddressInput = document.getElementById("modalPropertyAddress");
@@ -1840,7 +2082,7 @@ var clienteJS = {
         // Dados da propriedade
         formData.append("Id", propriedadeId);
         formData.append("Nome", document.getElementById("modalPropriedadeNome").value);
-        formData.append("SomaAreaTotalTalhao", document.getElementById("modalPropriedadeSomaAreaTotalTalhao").value);
+        formData.append("SomaAreaTotalTalhao", clienteJS.normalizarDecimal(document.getElementById("modalPropriedadeSomaAreaTotalTalhao").value));
         formData.append("MatriculaLote", document.getElementById("modalPropriedadeMatriculaLote").value);
         formData.append("CadastroAmbientalRural", document.getElementById("modalPropriedadeCadastroAmbientalRural").value);
         formData.append("CEP", document.getElementById("modalPropriedadeCEP").value);

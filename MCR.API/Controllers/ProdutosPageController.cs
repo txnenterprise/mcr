@@ -8,7 +8,7 @@ using MCR.API.Services.Interfaces;
 
 namespace MCR.API.Controllers
 {
-    [Authorize]
+    [Authorize(Roles = "Administrador, Corretor")]
     public class ProdutosPageController : Controller
     {
         private readonly IProdutosService _produtosService;
@@ -105,14 +105,14 @@ namespace MCR.API.Controllers
                 Value = s.Id.ToString()
             }).ToList();
 
-            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, null, 1, 100);
+            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, true, 1, 100);
             ViewData["Culturas"] = culturas.Select(c => new SelectListItem
             {
                 Text = c.Nome,
                 Value = c.Id.ToString()
             }).ToList();
 
-            var seguradoras = await _seguradoraService.ObterTodosPaginadoAsync(null, null, 1, 100);
+            var seguradoras = await _seguradoraService.ObterTodosPaginadoAsync(null, true, 1, 100);
             ViewData["Seguradoras"] = seguradoras.Select(s => new SelectListItem
             {
                 Text = s.NomeFantasia,
@@ -199,7 +199,7 @@ namespace MCR.API.Controllers
                 Value = s.Id.ToString()
             }).ToList();
 
-            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, null, 1, 999);
+            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, true, 1, 999);
             model.CulturaOptions = culturas.Select(c => new SelectListItem
             {
                 Text = c.Nome,

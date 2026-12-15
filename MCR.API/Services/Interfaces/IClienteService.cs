@@ -12,6 +12,7 @@ namespace MCR.API.Services.Interfaces
         Task<ClienteEntity> ObterPorCpfAsync(string cpf);
         Task<IEnumerable<ClienteEntity>> PesquisarPorNomeAsync(string nome);
         Task<IEnumerable<PropriedadeEntity>> ObterPropriedadesDoClienteAsync(Guid clienteId);
+        Task<VinculoPropriedadeClienteEntity> VincularPropriedadeAsync(Guid clienteId, Guid propriedadeId);
         Task<IEnumerable<TalhaoEntity>> ObterTalhoesDaPropriedadeAsync(Guid propriedadeId);
         Task<List<FaixaRendaDTO>> ObterFaixasRendaAsync();
     }

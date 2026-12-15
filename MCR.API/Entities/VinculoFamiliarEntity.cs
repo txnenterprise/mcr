@@ -18,7 +18,7 @@ namespace MCR.API.Entities
         public bool Ativo { get; set; }
         public bool Excluido { get; set; }
 
-        // Relação com Cliente
+        // RelaÃ§Ã£o com Cliente
         public Guid ClienteId { get; set; }
         public ClienteEntity Cliente { get; set; }
 

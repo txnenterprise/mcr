@@ -23,7 +23,7 @@ namespace MCR.API.Entities
         public string Celular { get; set; }
         public string Email { get; set; }
         public string Profissao { get; set; }
-        public string FaixaRenda { get; set; }
+        public string? FaixaRenda { get; set; }
         public string Banco { get; set; }
         public string Agencia { get; set; }
         public string Conta { get; set; }

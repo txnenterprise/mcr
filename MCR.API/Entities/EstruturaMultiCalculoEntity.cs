@@ -10,11 +10,11 @@ namespace MCR.API.Entities
         public bool UtilizaFormaPagamentoSeguro { get; set; }
         public string FormaPagamentoSeguro { get; set; }
         [Required]
-        public bool UtilizaPrazoSeguro { get; set; }//DÈbito em conta / Boleto / Cart„o crÈdito [ParametrizaÁ„o: para em 4x o parcelamento]
-        public string PrazoSeguro { get; set; }//Anual / PrÛ-rata / Plurianual
+        public bool UtilizaPrazoSeguro { get; set; }//D√©bito em conta / Boleto / Cart√£o cr√©dito [Parametriza√ß√£o: para em 4x o parcelamento]
+        public string PrazoSeguro { get; set; }//Anual / Pr√≥-rata / Plurianual
         [Required]
         public bool UtilizaEquipamentoZeroQuilometro { get; set; }
-        public string EquipamentoZeroQuilometro { get; set; } //Sim/N„o
+        public string EquipamentoZeroQuilometro { get; set; } //Sim/N√£o
         [Required]
         public bool UtilizarListaEquipamentoSeguradoraEspecifica { get; set; }
         public ListaEquipamentoSeguradoras ListaEquipamentoSeguradoras { get; set; }

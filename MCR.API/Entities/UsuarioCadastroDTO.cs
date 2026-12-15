@@ -46,5 +46,12 @@ namespace MCR.API.Entities
         public Guid? DefaultCanalId { get; set; }
         [Display(Name = "Ponto Atendimento")]
         public Guid? DefaultPontoAtendimentoId { get; set; }
+
+        /// <summary>
+        /// Consultor responsável pelo assistente (vínculo em UsuariosCanal).
+        /// Preenchido quando PerfilAcesso == "Assistente".
+        /// </summary>
+        [Display(Name = "Consultor (vínculo)")]
+        public Guid? ConsultorVinculoId { get; set; }
     }
 }

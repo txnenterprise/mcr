@@ -14,7 +14,7 @@ public class PropostasProdutosEntity
     public Guid CotacoesAgricolaPropostaId { get; set; }
     public int Opcao { get; set; }
 
-    // Referências ao produto/seguradora
+    // ReferÃªncias ao produto/seguradora
     public Guid SeguradoraId { get; set; }
     public Guid ProdutoId { get; set; }
 
@@ -28,7 +28,7 @@ public class PropostasProdutosEntity
     public decimal LMIProducaoTotal { get; set; }
     public decimal LMIReplantioTotal { get; set; }
 
-    // Dados de Prêmio
+    // Dados de PrÃªmio
     public decimal PremioTotal { get; set; }
     public decimal SubvencaoFederal { get; set; }
     public decimal SubvencaoEstadual { get; set; }

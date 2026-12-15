@@ -118,15 +118,18 @@ namespace MCR.API.Controllers
         [HttpPost("evolucao-temporal")]
         public async Task<IActionResult> GetEvolucaoTemporal([FromBody] DashboardFilterRequest request)
         {
-            try
-            {
-                var data = await _dashboardService.GetEvolucaoTemporalAsync(request, User);
-                return Ok(data);
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(new { error = ex.Message });
-            }
+            var result = await _dashboardService.GetEvolucaoTemporalAsync(request, User);
+            return Ok(result);
+        }
+
+        /// <summary>
+        /// Resumo de produção por Ponto de Atendimento (PA) para os dashboards do gestor.
+        /// </summary>
+        [HttpPost("pa-data")]
+        public async Task<IActionResult> GetResumoPorPa([FromBody] DashboardFilterRequest request)
+        {
+            var result = await _dashboardService.GetResumoPorPaAsync(request, User);
+            return Ok(result);
         }
     }
 

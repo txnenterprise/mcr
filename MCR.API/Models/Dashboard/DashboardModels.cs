@@ -106,4 +106,20 @@ namespace MCR.API.Models.Dashboard
         public List<int> PropostasPorMes { get; set; } = new();
         public List<decimal> AreaPorMes { get; set; } = new();
     }
+
+    /// <summary>
+    /// Resumo de produção por Ponto de Atendimento (PA) para os dashboards do gestor.
+    /// </summary>
+    public class PaResumoDTO
+    {
+        public Guid PaId { get; set; }
+        public string PaNome { get; set; } = "";
+        public int Propostas { get; set; }
+        public int PropostasContratadas { get; set; }
+        public decimal Premio { get; set; }
+        public decimal Area { get; set; }
+        public decimal LMI { get; set; }
+        public decimal Taxa { get; set; }
+        public decimal Conversao { get; set; }
+    }
 }

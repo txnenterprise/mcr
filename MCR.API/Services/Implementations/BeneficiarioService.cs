@@ -68,6 +68,7 @@ namespace MCR.API.Services.Implementations
         {
             entity.Ativo = true;
             entity.Excluido = false;
+            entity.ImagemCNPJ ??= "";
 
             var cnpjExiste = await _context.Beneficiarios.Where(c => c.CNPJ.Replace(".", "").Replace("-", "").Equals(entity.CNPJ.Replace(".", "").Replace("-", ""))).CountAsync();
 
@@ -88,6 +89,7 @@ namespace MCR.API.Services.Implementations
 
         public async Task<BeneficiarioEntity> AtualizarAsync(BeneficiarioEntity entity)
         {
+            entity.ImagemCNPJ ??= "";
             var cnpjExiste = await _context.Beneficiarios.Where(c => c.CNPJ.Replace(".", "").Replace("-", "").Equals(entity.CNPJ.Replace(".", "").Replace("-", ""))).FirstOrDefaultAsync();
 
             if (cnpjExiste != null && !string.IsNullOrEmpty(cnpjExiste.CNPJ) && cnpjExiste.Id != entity.Id)

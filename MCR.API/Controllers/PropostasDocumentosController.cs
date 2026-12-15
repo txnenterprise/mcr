@@ -16,36 +16,63 @@ namespace MCR.API.Controllers
             _propostasService = propostasService;
         }
 
-        [HttpPost("SalvarDocumento")]
-        public async Task<IActionResult> SalvarDocumento(Guid propostaId, string nome, IFormFile file)
-        {
-            return await UploadFileAction(propostaId, nome, file);
-        }
-
+        /// <summary>
+        /// Upload do arquivo (apenas processa o arquivo e retorna base64).
+        /// A gravação do documento acontece no SalvarDocumento, com o PropostaId real do formulário.
+        /// </summary>
         [HttpPost]
         public async Task<IActionResult> UploadFile(IFormFile file)
         {
-            return await UploadFileAction(Guid.Empty, file?.FileName ?? "arquivo", file);
-        }
+            if (file == null || file.Length == 0)
+                return Json(new { success = false, message = "Nenhum arquivo enviado." });
 
-        private async Task<IActionResult> UploadFileAction(Guid propostaId, string nome, IFormFile file)
-        {
             try
             {
-                if (file == null || file.Length == 0)
-                    return Json(new { success = false, message = "Nenhum arquivo enviado." });
-
                 using var ms = new MemoryStream();
                 await file.CopyToAsync(ms);
-                var usuarioIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-                var usuarioId = Guid.TryParse(usuarioIdStr, out var uid) ? uid : Guid.Empty;
-
-                var result = await _service.UploadDocumentoAsync(propostaId, nome, file.ContentType, ms.ToArray(), usuarioId, await ObterStatusProposta(propostaId));
-                return Json(new { success = result != null, message = result != null ? "Documento salvo com sucesso!" : "Erro ao salvar documento." });
+                var base64 = Convert.ToBase64String(ms.ToArray());
+                return Json(new
+                {
+                    success = true,
+                    message = "Arquivo carregado com sucesso",
+                    data = base64,
+                    path = file.FileName,
+                    nome = file.FileName,
+                    extensao = Path.GetExtension(file.FileName)
+                });
             }
             catch (Exception ex)
             {
-                return Json(new { success = false, message = "Erro: " + ex.Message });
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Grava o documento no formulário (base64 + tipo + propostaId vindos do form).
+        /// </summary>
+        [HttpPost("SalvarDocumento")]
+        [RequestSizeLimit(52428800)]
+        public async Task<IActionResult> SalvarDocumento(Guid propostaId, string tipoDocumento, string arquivoBase64, string arquivoNome)
+        {
+            try
+            {
+                if (propostaId == Guid.Empty)
+                    return Json(new { success = false, message = "Proposta não informada." });
+                if (string.IsNullOrWhiteSpace(arquivoBase64))
+                    return Json(new { success = false, message = "Selecione um arquivo antes de enviar." });
+
+                var usuarioIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                var usuarioId = Guid.TryParse(usuarioIdStr, out var uid) ? uid : Guid.Empty;
+
+                var documento = await _service.CadastrarDocumentoAsync(propostaId, tipoDocumento, arquivoBase64, arquivoNome, usuarioId);
+                if (documento == null)
+                    return Json(new { success = false, message = "Proposta não encontrada ou dados inválidos." });
+
+                return Json(new { success = true, message = "Documento salvo com sucesso!" });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = "Erro ao salvar documento: " + ex.Message });
             }
         }
 

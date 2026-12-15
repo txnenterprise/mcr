@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using MCR.API.Propostas.Domain.DTO;
+using MCR.API.Repository;
 using MCR.API.Services.Interfaces;
 
 namespace MCR.API.Controllers
@@ -12,17 +14,20 @@ namespace MCR.API.Controllers
         private readonly IPropostasService _propostasService;
         private readonly IPropostasStatusService _propostasStatusService;
         private readonly IPropostaSeguradoService _propostaSeguradoService;
+        private readonly DbContextMCR _context;
         private readonly ILogger<PropostasPageController> _logger;
 
         public PropostasPageController(
             IPropostasService propostasService,
             IPropostasStatusService propostasStatusService,
             IPropostaSeguradoService propostaSeguradoService,
+            DbContextMCR context,
             ILogger<PropostasPageController> logger)
         {
             _propostasService = propostasService;
             _propostasStatusService = propostasStatusService;
             _propostaSeguradoService = propostaSeguradoService;
+            _context = context;
             _logger = logger;
         }
 
@@ -238,13 +243,21 @@ namespace MCR.API.Controllers
                 if (produtos is { Count: > 0 })
                 {
                     var culture = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
+                    // Resgatar subvenções do cadastro quando os valores gravados estão zerados
+                    var (subFederal, subEstadual, recalculado) = await ResgatarSubvencoesDoCadastroAsync(produtos, proposta.Estado);
+
+                    var parcelaSegurado = Math.Round(produtos.Sum(p => p.ParcelaSegurado), 2);
+                    if (recalculado)
+                        parcelaSegurado = Math.Round(produtos.Sum(p => p.PremioTotal) - subFederal - subEstadual, 2);
+
                     model.AceitaDTO = new MCR.API.Propostas.Domain.DTO.PropostasStatusAceitaDTO
                     {
                         LmiTotal = produtos.Sum(p => p.LMIProducaoTotal + p.LMIReplantioTotal).ToString("C2", culture),
                         PremioTotal = produtos.Sum(p => p.PremioTotal).ToString("C2", culture),
-                        SubFederal = produtos.Sum(p => p.SubvencaoFederal).ToString("C2", culture),
-                        SubEstadual = produtos.Sum(p => p.SubvencaoEstadual).ToString("C2", culture),
-                        ParcelaSegurado = Math.Round(produtos.Sum(p => p.ParcelaSegurado), 2)
+                        SubFederal = subFederal.ToString("C2", culture),
+                        SubEstadual = subEstadual.ToString("C2", culture),
+                        ParcelaSegurado = parcelaSegurado
                     };
 
                     // Pre-fill EndossoEmitidoDTO se não veio de status anterior
@@ -254,9 +267,9 @@ namespace MCR.API.Controllers
                         {
                             LMITotal = produtos.Sum(p => p.LMIProducaoTotal + p.LMIReplantioTotal).ToString("C2", culture),
                             PremioTotal = produtos.Sum(p => p.PremioTotal).ToString("C2", culture),
-                            SubFederal = produtos.Sum(p => p.SubvencaoFederal).ToString("C2", culture),
-                            SubEstadual = produtos.Sum(p => p.SubvencaoEstadual).ToString("C2", culture),
-                            ParcSegurado = Math.Round(produtos.Sum(p => p.ParcelaSegurado), 2),
+                            SubFederal = subFederal.ToString("C2", culture),
+                            SubEstadual = subEstadual.ToString("C2", culture),
+                            ParcSegurado = parcelaSegurado,
                             AreaTotal = proposta.AreaTotal
                         };
                     }
@@ -307,6 +320,69 @@ namespace MCR.API.Controllers
             {
                 return Json(new { success = false, message = "Erro ao enviar para transmissão: " + ex.Message });
             }
+        }
+
+        /// <summary>
+        /// Calcula as subvenções Federal/Estadual somando o que já está gravado nos produtos da proposta.
+        /// Quando algum valor está zerado, resgata do cadastro (Produtos.SubvencaoFederal / SubvencaoEstadual
+        /// vinculados, incluindo N:N estadual por UF), aplicando percentual e limite real.
+        /// </summary>
+        private async Task<(decimal Federal, decimal Estadual, bool Recalculado)> ResgatarSubvencoesDoCadastroAsync(
+            List<PropostaDetalheProdutoDTO> produtos, string? estado)
+        {
+            var federal = produtos.Sum(p => p.SubvencaoFederal);
+            var estadual = produtos.Sum(p => p.SubvencaoEstadual);
+            var originalFederal = federal;
+            var originalEstadual = estadual;
+
+            var comValorZerado = produtos.Where(p => p.SubvencaoFederal == 0 || p.SubvencaoEstadual == 0).ToList();
+            if (!comValorZerado.Any())
+                return (federal, estadual, false);
+
+            var produtoIds = produtos.Select(p => p.ProdutoId).Distinct().ToList();
+            var produtosCad = await _context.Produtos
+                .Include(p => p.SubvencaoFederal)
+                .Include(p => p.SubvencaoEstadual)
+                .Include(p => p.ProdutosSubvencoesEstaduais).ThenInclude(ps => ps.SubvencaoEstadual)
+                .Where(p => produtoIds.Contains(p.Id))
+                .AsNoTracking()
+                .ToListAsync();
+
+            foreach (var pdto in comValorZerado)
+            {
+                var pcad = produtosCad.FirstOrDefault(x => x.Id == pdto.ProdutoId);
+                if (pcad == null) continue;
+
+                // Federal: percentual do cadastro limitado ao LimiteReal
+                if (pdto.SubvencaoFederal == 0 && pcad.SubvencaoFederal != null
+                    && pcad.SubvencaoFederal.Ativo && !pcad.SubvencaoFederal.Excluido)
+                {
+                    var calc = pdto.PremioTotal * (pcad.SubvencaoFederal.Porentagem / 100m);
+                    federal += Math.Min(calc, pcad.SubvencaoFederal.LimiteReal);
+                }
+
+                // Estadual: N:N por UF (preferencial) ou vínculo direto, mesmo critério
+                if (pdto.SubvencaoEstadual == 0 && !string.IsNullOrEmpty(estado))
+                {
+                    var subEstCad = pcad.ProdutosSubvencoesEstaduais?
+                            .Select(x => x.SubvencaoEstadual)
+                            .FirstOrDefault(s => s != null && s.Estado == estado && s.Ativo && !s.Excluido)
+                        ?? (pcad.SubvencaoEstadual != null
+                            && pcad.SubvencaoEstadual.Estado == estado
+                            && pcad.SubvencaoEstadual.Ativo && !pcad.SubvencaoEstadual.Excluido
+                                ? pcad.SubvencaoEstadual
+                                : null);
+
+                    if (subEstCad != null)
+                    {
+                        var calc = pdto.PremioTotal * (subEstCad.Porentagem / 100m);
+                        estadual += Math.Min(calc, subEstCad.LimiteReal);
+                    }
+                }
+            }
+
+            var recalculado = federal != originalFederal || estadual != originalEstadual;
+            return (federal, estadual, recalculado);
         }
     }
 }

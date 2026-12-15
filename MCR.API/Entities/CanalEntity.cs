@@ -34,6 +34,8 @@ namespace MCR.API.Entities
         [NotMapped]
         public int QuantidadePAsAssociados { get; set; }
         [NotMapped]
+        public List<string> NomesPAsVinculados { get; set; } = new();
+        [NotMapped]
         public int QuantidadeConsultoresAssociados { get; set; }
         [NotMapped]
         public bool Sucesso { get; set; }

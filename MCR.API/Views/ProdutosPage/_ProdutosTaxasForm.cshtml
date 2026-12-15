@@ -391,16 +391,24 @@
                     </div>
                 </div>
             </div>
-            <!-- Campos Condicionais para Subvenção Federal -->
+            <!-- Campos Condicionais para Subvenção Federal (mesmo padding/card da Estadual) -->
             <div class="row mb-3" id="subvContainer">
                 <div class="col-md-6" id="subvFederalContainer"
                      style="display: @(Model.Produto.SubvencaoFederalId.HasValue && Model.Produto.SubvencaoFederalId.Value != Guid.Empty ? "block" : "none");">
-                    <div class="form-floating">
-                        <select asp-for="Produto.SubvencaoFederalId" class="form-select" asp-items="ViewBag.SubvencaoFederalList">
-                            <option value="" selected disabled hidden>Selecione a Subvenção Federal</option>
-                        </select>
-                        <label asp-for="Produto.SubvencaoFederalId"></label>
-                        <span asp-validation-for="Produto.SubvencaoFederalId" class="text-danger"></span>
+                    <div class="card border-secondary">
+                        <div class="card-header bg-light py-2">
+                            <strong>Subvenção Federal</strong>
+                            <small class="text-muted d-block">Selecione a subvenção federal aplicável a esta cultura.</small>
+                        </div>
+                        <div class="card-body py-2">
+                            <div class="form-floating">
+                                <select asp-for="Produto.SubvencaoFederalId" class="form-select" asp-items="ViewBag.SubvencaoFederalList">
+                                    <option value="" selected disabled hidden>Selecione a Subvenção Federal</option>
+                                </select>
+                                <label asp-for="Produto.SubvencaoFederalId"></label>
+                            </div>
+                            <span asp-validation-for="Produto.SubvencaoFederalId" class="text-danger"></span>
+                        </div>
                     </div>
                 </div>
             </div>

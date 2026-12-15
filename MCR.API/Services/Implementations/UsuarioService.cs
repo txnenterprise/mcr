@@ -153,7 +153,7 @@ namespace MCR.API.Services.Implementations
         /// Persiste a EstruturaNegocio submetida no cadastro de usuário.
         /// Corrige o drift em que /Usuario/Registrar só criava o usuário Identity e nunca salvava a corretora.
         /// </summary>
-        public async Task<(bool Sucesso, string Mensagem)> SalvarEstruturaInicialAsync(Guid usuarioId, IList<MCR.API.Entities.UsuarioEstruturaNegocioDTO> linhas)
+        public async Task<(bool Sucesso, string Mensagem)> SalvarEstruturaInicialAsync(Guid usuarioId, IList<MCR.API.Entities.UsuarioEstruturaNegocioDTO> linhas, Guid? vinculoLiderId = null)
         {
             if (usuarioId == Guid.Empty)
                 return (false, "Usuário não identificado.");
@@ -171,6 +171,10 @@ namespace MCR.API.Services.Implementations
                 .FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
             var criadorId = Guid.TryParse(criadorClaim, out var cid) ? cid : usuarioId;
 
+            // Líder do vínculo hierárquico: consultor selecionado no cadastro de assistente,
+            // senão o próprio usuário logado (criador).
+            var liderId = vinculoLiderId ?? criadorId;
+
             var entidades = linhas.Select(l => new UsuarioEstruturaNegocioEntity
             {
                 Id = Guid.NewGuid(),
@@ -178,12 +182,31 @@ namespace MCR.API.Services.Implementations
                 CorretoraId = l.CorretoraId!.Value,
                 CanalId = l.CanalId!.Value,
                 PontoAtendimentoId = l.PontoAtendimentoId!.Value,
-                UsuarioCriadorId = criadorId,
+                UsuarioCriadorId = liderId,
                 Ativo = true,
                 Excluido = false
             }).ToList();
 
             _context.UsuarioEstruturaNegocio.AddRange(entidades);
+
+            // Vínculo hierárquico explícito (líder → subordinado) em UsuariosCanal —
+            // usado para validar quem pode editar quem e para exibir a hierarquia na grid.
+            var canalVinculo = linhas.First().CanalId!.Value;
+            var vinculoExiste = await _context.UsuariosCanal
+                .AnyAsync(v => v.UsuarioId == liderId && v.LideradoId == usuarioId && !v.Excluido);
+            if (!vinculoExiste)
+            {
+                _context.UsuariosCanal.Add(new UsuarioCanalEntity
+                {
+                    Id = Guid.NewGuid(),
+                    UsuarioId = liderId,
+                    LideradoId = usuarioId,
+                    CanalId = canalVinculo,
+                    Ativo = true,
+                    Excluido = false
+                });
+            }
+
             var retorno = await _context.SaveChangesAsync();
 
             if (retorno > 0)
@@ -486,6 +509,72 @@ namespace MCR.API.Services.Implementations
             {
                 return (false, ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Canais da estrutura de negócios do usuário (para filtros de tela).
+        /// </summary>
+        public async Task<List<Guid>> ObterCanaisDoUsuarioAsync(Guid usuarioId)
+        {
+            return await _context.UsuarioEstruturaNegocio
+                .Where(e => e.UsuarioId == usuarioId && e.CanalId.HasValue && !e.Excluido)
+                .Select(e => e.CanalId!.Value)
+                .Distinct()
+                .ToListAsync();
+        }
+
+        /// <summary>
+        /// Regra: só é possível editar quem está ABAIXO na hierarquia
+        /// (Administrador → Corretor → Gestor do Canal → Consultor → Assistente)
+        /// e, para não-admin, apenas quem é líder via UsuariosCanal, criado por mim,
+        /// ou está no mesmo canal.
+        /// </summary>
+        public async Task<bool> PodeEditarUsuarioAsync(Guid usuarioAlvoId, Guid usuarioLogadoId)
+        {
+            if (usuarioAlvoId == usuarioLogadoId)
+                return true; // pode editar o próprio cadastro
+
+            var alvo = await _userManager.FindByIdAsync(usuarioAlvoId.ToString());
+            var logado = await _userManager.FindByIdAsync(usuarioLogadoId.ToString());
+            if (alvo == null || logado == null)
+                return false;
+
+            var perfilLogado = await GetUserRole(logado);
+            var perfilAlvo = await GetUserRole(alvo);
+
+            if (perfilLogado == "Administrador")
+                return true;
+
+            static int Rank(string? p) => p switch
+            {
+                "Administrador" => 0,
+                "Corretor" => 1,
+                "Gestor do Canal" => 2,
+                "Consultor" => 3,
+                "Assistente" => 4,
+                _ => 99
+            };
+
+            // Estritamente abaixo na hierarquia
+            if (Rank(perfilAlvo) <= Rank(perfilLogado))
+                return false;
+
+            // Vínculo explícito: sou o líder dele em UsuariosCanal
+            var souLider = await _context.UsuariosCanal
+                .AnyAsync(v => v.UsuarioId == usuarioLogadoId && v.LideradoId == usuarioAlvoId && !v.Excluido);
+            if (souLider)
+                return true;
+
+            // Ou foi criado por mim (estrutura)
+            var criadoPorMim = await _context.UsuarioEstruturaNegocio
+                .AnyAsync(e => e.UsuarioId == usuarioAlvoId && e.UsuarioCriadorId == usuarioLogadoId);
+            if (criadoPorMim)
+                return true;
+
+            // Ou está no mesmo canal
+            var canaisAlvo = await ObterCanaisDoUsuarioAsync(usuarioAlvoId);
+            var canaisLogado = await ObterCanaisDoUsuarioAsync(usuarioLogadoId);
+            return canaisAlvo.Any(c => canaisLogado.Contains(c));
         }
     }
 }

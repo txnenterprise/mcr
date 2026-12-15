@@ -161,6 +161,7 @@ public class PropostasQuestionarioService : IPropostasQuestionarioService
     public async Task<List<PropostasQuestionarioCulturasDTO>> ListarCulturasAsync()
     {
         return await _context.Culturas
+            .Where(x => x.Ativo && !x.Excluido)
             .Select(x => new PropostasQuestionarioCulturasDTO
             {
                 Id = x.Id,

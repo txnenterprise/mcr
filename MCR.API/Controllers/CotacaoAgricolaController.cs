@@ -77,7 +77,7 @@ namespace MCR.API.Controllers
                 Value = $"{s.Descricao} - {s.AnoReferencia}"
             }).ToList();
 
-            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, null, 1, 100);
+            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, true, 1, 100);
             ViewBag.Cultura = culturas.Select(c => new SelectListItem
             {
                 Text = c.Nome,
@@ -344,7 +344,7 @@ namespace MCR.API.Controllers
 
         private async Task CarregarDropDowns()
         {
-            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, null, 1, 999);
+            var culturas = await _culturaService.ObterTodosPaginadoAsync(null, null, null, true, 1, 999);
             ViewBag.Cultura = new SelectList(culturas.Select(x => new { id = x.Id, text = x.Nome }).OrderBy(x => x.text).ToList(), "id", "text");
 
             var safras = await _safraService.ObterTodosPaginadoAsync(null, null, null, 1, 999);

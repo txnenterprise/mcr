@@ -1,6 +1,6 @@
 namespace MCR.API.Entities;
 
-// Status: Apólice emitida
+// Status: ApÃ³lice emitida
 public class PropostaStatusApoliceEmitidaEntity : PropostasStatusEntity
 {
     public string ApoliceEmitida { get; set; } // URL do upload

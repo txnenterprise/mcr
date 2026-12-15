@@ -21,6 +21,15 @@
                         <span asp-validation-for="PerfilAcesso" class="text-danger"></span>
                     </div>
                 </div>
+                <div class="col-sm-12 col-md-6 col-lg-4 mb-3" id="containerVinculoConsultor" style="display:none;">
+                    <div class="form-floating">
+                        <select class="form-select form-input form-control-placeholder" asp-for="ConsultorVinculoId" id="ConsultorVinculoId" asp-items="ViewBag.Consultores">
+                            <option value="">Selecione o consultor responsável</option>
+                        </select>
+                        <label for="ConsultorVinculoId">Consultor (vínculo do assistente)</label>
+                    </div>
+                    <small class="text-muted">Vínculo hierárquico: este consultor passa a visualizar/editar o assistente.</small>
+                </div>
                 <div class="col-sm-12 col-md-6 col-lg-4 mb-3">
                     <div class="form-floating">
                         <input type="text" class="form-control form-input form-control-placeholder" asp-for="Nome" id="Nome" placeholder="Nome" required>
@@ -157,5 +166,34 @@
         </button>
     </div>
 </form>
+
+<script>
+    (function () {
+        var perfil = document.getElementById('PerfilAcesso');
+        var container = document.getElementById('containerVinculoConsultor');
+        var selConsultor = document.getElementById('ConsultorVinculoId');
+        if (!perfil || !container) return;
+
+        // Pré-seleciona o consultor logado (quando aplicável)
+        var defaultConsultor = '@(ViewBag.VinculoConsultorDefault ?? "")';
+        if (defaultConsultor && selConsultor) {
+            selConsultor.value = defaultConsultor;
+        }
+
+        function toggleVinculo() {
+            var isAssistente = perfil.value === 'Assistente';
+            container.style.display = isAssistente ? '' : 'none';
+            if (selConsultor) {
+                // Obrigatório só se houver consultores disponíveis para escolher
+                var temConsultores = selConsultor.options.length > 1;
+                selConsultor.required = isAssistente && temConsultores;
+                if (!isAssistente) selConsultor.value = '';
+            }
+        }
+
+        perfil.addEventListener('change', toggleVinculo);
+        toggleVinculo();
+    })();
+</script>
 
 

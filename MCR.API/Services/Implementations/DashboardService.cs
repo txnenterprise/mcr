@@ -18,15 +18,46 @@ namespace MCR.API.Services.Implementations
 
         public async Task<string> GetUserLevelAsync(ClaimsPrincipal user)
         {
-            if (user.IsInRole("Admin"))
+            // Roles reais do Identity: "Administrador", "Corretor", "Gestor do Canal", "Consultor", "Assistente"
+            // (nomes antigos "Admin"/"GestorCanal" mantidos por compatibilidade)
+            if (user.IsInRole("Administrador") || user.IsInRole("Admin"))
                 return "admin";
             if (user.IsInRole("Corretor"))
                 return "corretor";
-            if (user.IsInRole("GestorCanal"))
+            if (user.IsInRole("Gestor do Canal") || user.IsInRole("GestorCanal"))
                 return "gestor";
             if (user.IsInRole("Consultor"))
                 return "consultor";
             return "consultor";
+        }
+
+        /// <summary>
+        /// Consultor só enxerga propostas dos PAs vinculados a ele (Estrutura de Negócio + UsuariosPontoAtendimento).
+        /// Demais perfis passam sem filtro.
+        /// </summary>
+        private async Task<IQueryable<PropostasEntity>> AplicarRestricaoConsultorAsync(IQueryable<PropostasEntity> query, ClaimsPrincipal user)
+        {
+            if (!user.IsInRole("Consultor"))
+                return query;
+
+            var idStr = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!Guid.TryParse(idStr, out var userId))
+                return query.Where(p => false);
+
+            var paIds = await _context.UsuarioEstruturaNegocio
+                .Where(e => e.UsuarioId == userId && e.PontoAtendimentoId.HasValue)
+                .Select(e => e.PontoAtendimentoId!.Value)
+                .Union(
+                    _context.UsuariosPontoAtendimento
+                        .Where(u => u.UsuarioId == userId)
+                        .Select(u => u.PontoAtendimentoId))
+                .Distinct()
+                .ToListAsync();
+
+            if (!paIds.Any())
+                return query.Where(p => false);
+
+            return query.Where(p => p.PontoAtendimentoId.HasValue && paIds.Contains(p.PontoAtendimentoId.Value));
         }
 
         public async Task<InitialDataResponse> GetInitialDataAsync(ClaimsPrincipal user)
@@ -149,6 +180,9 @@ namespace MCR.API.Services.Implementations
                 .Include(p => p.PontoAtendimento)
                 .Include(p => p.Corretora)
                 .AsQueryable();
+
+            // Consultor: vê somente as propostas dos PAs vinculados a ele
+            query = await AplicarRestricaoConsultorAsync(query, user);
 
             if (request.CorretoraIds.Any())
                 query = query.Where(p => p.CorretoraId.HasValue && request.CorretoraIds.Contains(p.CorretoraId.Value));
@@ -481,6 +515,78 @@ namespace MCR.API.Services.Implementations
                 PropostasPorMes = grouped.Select(g => g.Qtd).ToList(),
                 AreaPorMes = grouped.Select(g => g.Area).ToList()
             };
+        }
+
+        /// <summary>
+        /// Resumo de produção por Ponto de Atendimento (PA): propostas, prêmio, área, LMI,
+        /// taxa média e taxa de conversão — mesmos filtros do dashboard principal.
+        /// </summary>
+        public async Task<List<PaResumoDTO>> GetResumoPorPaAsync(DashboardFilterRequest request, ClaimsPrincipal user)
+        {
+            var query = _context.Propostas
+                .Where(p => p.Ativo && !p.Excluido)
+                .Include(p => p.PropostasProdutos)
+                .Include(p => p.PontoAtendimento)
+                .AsQueryable();
+
+            // Consultor: vê somente as propostas dos PAs vinculados a ele
+            query = await AplicarRestricaoConsultorAsync(query, user);
+
+            if (request.CorretoraIds.Any())
+                query = query.Where(p => p.CorretoraId.HasValue && request.CorretoraIds.Contains(p.CorretoraId.Value));
+            if (request.CanalIds.Any())
+                query = query.Where(p => p.CanalId.HasValue && request.CanalIds.Contains(p.CanalId.Value));
+            if (request.PaIds.Any())
+                query = query.Where(p => p.PontoAtendimentoId.HasValue && request.PaIds.Contains(p.PontoAtendimentoId.Value));
+            if (request.CulturaIds.Any())
+                query = query.Where(p => request.CulturaIds.Contains(p.CulturaId));
+            if (request.SafraIds.Any())
+                query = query.Where(p => request.SafraIds.Contains(p.SafraId));
+            if (request.StatusInicial.Any())
+            {
+                var mapped = MapStatusValues(request.StatusInicial);
+                query = query.Where(p => !string.IsNullOrEmpty(p.Status) && mapped.Contains(p.Status));
+            }
+            if (request.StatusFinal.Any())
+            {
+                var mapped = MapStatusValues(request.StatusFinal);
+                query = query.Where(p => !string.IsNullOrEmpty(p.Status) && mapped.Contains(p.Status));
+            }
+            if (request.SeguradoraIds.Any())
+                query = query.Where(p => p.PropostasProdutos.Any(pp => request.SeguradoraIds.Contains(pp.SeguradoraId)));
+
+            var propostas = await query.ToListAsync();
+
+            bool Contratada(PropostasEntity p)
+            {
+                var s = p.Status ?? "";
+                return s == "Apólice emitida" || s == "Endosso Emitido" || s.StartsWith("Proposta aceita");
+            }
+
+            var resultado = propostas
+                .GroupBy(p => new { Id = p.PontoAtendimentoId, Nome = p.PontoAtendimento != null ? p.PontoAtendimento.NomeFantasia : "Sem PA" })
+                .Select(g =>
+                {
+                    var lmi = g.Sum(p => p.PropostasProdutos.Sum(pp => pp.LMIProducaoTotal + pp.LMIReplantioTotal));
+                    var premio = g.Sum(p => p.PropostasProdutos.Sum(pp => pp.PremioTotal));
+                    var contratadas = g.Count(Contratada);
+                    return new PaResumoDTO
+                    {
+                        PaId = g.Key.Id ?? Guid.Empty,
+                        PaNome = g.Key.Nome,
+                        Propostas = g.Count(),
+                        PropostasContratadas = contratadas,
+                        Premio = premio,
+                        Area = g.Sum(p => p.AreaTotal),
+                        LMI = lmi,
+                        Taxa = CalcularTaxaPremioSobreLmi(premio, lmi),
+                        Conversao = g.Count() > 0 ? Math.Round(contratadas * 100m / g.Count(), 1) : 0m
+                    };
+                })
+                .OrderByDescending(x => x.Premio)
+                .ToList();
+
+            return resultado;
         }
     }
 }

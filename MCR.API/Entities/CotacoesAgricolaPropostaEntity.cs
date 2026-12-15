@@ -32,7 +32,7 @@ public class CotacoesAgricolaPropostaEntity
     public decimal LMIProducaoTotal { get; set; }
     public decimal LMIReplantioTotal { get; set; }
 
-    // Dados de Pr�mio
+    // Dados de Prêmio
     public decimal PremioTotal { get; set; }
     public decimal SubvencaoFederal { get; set; }
     public decimal SubvencaoEstadual { get; set; }
@@ -41,7 +41,7 @@ public class CotacoesAgricolaPropostaEntity
     public decimal CustoScHectare { get; set; }
     public decimal CustoScTotal { get; set; }
 
-    // Campos padr�o
+    // Campos padrão
     public bool Ativo { get; set; }
     public bool Excluido { get; set; }
 

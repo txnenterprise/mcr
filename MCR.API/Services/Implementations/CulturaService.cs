@@ -90,6 +90,126 @@ namespace MCR.API.Services.Implementations
             return entity;
         }
 
+        // ===== Grupos de Maturação =====
+
+        public async Task<List<CulturaMaturacaoEntity>> ObterGruposPorCulturaAsync(Guid culturaId)
+        {
+            return await _context.CulturaMaturacao
+                .Include(g => g.Variedades)
+                .Where(g => g.CulturaId == culturaId && !g.Excluido)
+                .OrderBy(g => g.GrupoMaturacao)
+                .AsNoTracking()
+                .ToListAsync();
+        }
+
+        public async Task<CulturaMaturacaoEntity> SalvarGrupoAsync(Guid culturaId, Guid? id, string nome)
+        {
+            nome = (nome ?? "").Trim();
+            if (culturaId == Guid.Empty || string.IsNullOrWhiteSpace(nome))
+                return new CulturaMaturacaoEntity { Ativo = false, Excluido = false };
+
+            CulturaMaturacaoEntity entity;
+            if (id.HasValue && id.Value != Guid.Empty)
+            {
+                entity = await _context.CulturaMaturacao.FindAsync(id.Value);
+                if (entity == null || entity.Excluido)
+                    return new CulturaMaturacaoEntity { Ativo = false, Excluido = false };
+                entity.GrupoMaturacao = nome;
+                _context.CulturaMaturacao.Update(entity);
+            }
+            else
+            {
+                var duplicado = await _context.CulturaMaturacao
+                    .AnyAsync(g => g.CulturaId == culturaId && !g.Excluido && g.GrupoMaturacao == nome);
+                if (duplicado)
+                    return new CulturaMaturacaoEntity { Ativo = false, Excluido = false };
+
+                entity = new CulturaMaturacaoEntity
+                {
+                    Id = Guid.NewGuid(),
+                    CulturaId = culturaId,
+                    GrupoMaturacao = nome,
+                    Ativo = true,
+                    Excluido = false
+                };
+                _context.CulturaMaturacao.Add(entity);
+            }
+
+            await _context.SaveChangesAsync();
+            return entity;
+        }
+
+        public async Task<bool> ExcluirGrupoAsync(Guid id)
+        {
+            var grupo = await _context.CulturaMaturacao.FindAsync(id);
+            if (grupo == null || grupo.Excluido) return false;
+
+            grupo.Excluido = true;
+            grupo.Ativo = false;
+
+            var variedades = await _context.CulturaMaturacaoVariedades
+                .Where(v => v.CulturaMaturacaoId == id && !v.Excluido)
+                .ToListAsync();
+            foreach (var v in variedades)
+            {
+                v.Excluido = true;
+                v.Ativo = false;
+            }
+
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        // ===== Variedades =====
+
+        public async Task<CulturaMaturacaoVariedadeEntity> SalvarVariedadeAsync(Guid grupoId, Guid? id, string nome)
+        {
+            nome = (nome ?? "").Trim();
+            if (grupoId == Guid.Empty || string.IsNullOrWhiteSpace(nome))
+                return new CulturaMaturacaoVariedadeEntity { Ativo = false, Excluido = false };
+
+            CulturaMaturacaoVariedadeEntity entity;
+            if (id.HasValue && id.Value != Guid.Empty)
+            {
+                entity = await _context.CulturaMaturacaoVariedades.FindAsync(id.Value);
+                if (entity == null || entity.Excluido)
+                    return new CulturaMaturacaoVariedadeEntity { Ativo = false, Excluido = false };
+                entity.Nome = nome;
+                _context.CulturaMaturacaoVariedades.Update(entity);
+            }
+            else
+            {
+                var duplicado = await _context.CulturaMaturacaoVariedades
+                    .AnyAsync(v => v.CulturaMaturacaoId == grupoId && !v.Excluido && v.Nome == nome);
+                if (duplicado)
+                    return new CulturaMaturacaoVariedadeEntity { Ativo = false, Excluido = false };
+
+                entity = new CulturaMaturacaoVariedadeEntity
+                {
+                    Id = Guid.NewGuid(),
+                    CulturaMaturacaoId = grupoId,
+                    Nome = nome,
+                    Ativo = true,
+                    Excluido = false
+                };
+                _context.CulturaMaturacaoVariedades.Add(entity);
+            }
+
+            await _context.SaveChangesAsync();
+            return entity;
+        }
+
+        public async Task<bool> ExcluirVariedadeAsync(Guid id)
+        {
+            var variedade = await _context.CulturaMaturacaoVariedades.FindAsync(id);
+            if (variedade == null || variedade.Excluido) return false;
+
+            variedade.Excluido = true;
+            variedade.Ativo = false;
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
         public async Task<bool> InativarAsync(Guid id)
         {
             var entity = await _context.Culturas.FindAsync(id);

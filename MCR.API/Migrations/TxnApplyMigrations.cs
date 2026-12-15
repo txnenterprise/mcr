@@ -34,7 +34,7 @@ namespace MCR.API.Migrations
                             continue;
                         }
 
-                        // Verifica se h· migraÁıes pendentes
+                        // Verifica se h√° migra√ß√µes pendentes
                         var pendingMigrations = context.Database.GetPendingMigrations();
                         var pendingList = pendingMigrations.ToList();
 
@@ -68,7 +68,7 @@ namespace MCR.API.Migrations
                             Console.WriteLine("No pending migrations found. Database is up to date.");
                         }
 
-                        // Verifica se as migraÁıes foram aplicadas corretamente
+                        // Verifica se as migra√ß√µes foram aplicadas corretamente
                         var appliedMigrations = context.Database.GetAppliedMigrations();
                         Console.WriteLine($"Total applied migrations: {appliedMigrations.Count()}");
                     }
@@ -91,21 +91,21 @@ namespace MCR.API.Migrations
         private static void CreateBranchInitial(DbContext context)
         {
             var baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
-            // Usar Path.Combine que se ajusta automaticamente ‡ plataforma
+            // Usar Path.Combine que se ajusta automaticamente √† plataforma
             string[] pathComponents = { baseDirectory, "Repository", "ScriptsSql", "ScriptCreateDatabaseDefault.sql" };
             var sqlFile = Path.Combine(pathComponents);
 
-            // Verificar tambÈm em caminhos alternativos que podem existir no contÍiner Linux
+            // Verificar tamb√©m em caminhos alternativos que podem existir no cont√™iner Linux
             if (!File.Exists(sqlFile))
             {
-                // Tenta com caminho alternativo em min˙sculas
+                // Tenta com caminho alternativo em min√∫sculas
                 pathComponents = new[] { baseDirectory, "repository", "scriptssql", "ScriptCreateDatabaseDefault.sql" };
                 sqlFile = Path.Combine(pathComponents);
 
-                // Tenta procurar em outros diretÛrios comuns no contÍiner
+                // Tenta procurar em outros diret√≥rios comuns no cont√™iner
                 if (!File.Exists(sqlFile))
                 {
-                    // Tenta encontrar o arquivo em qualquer lugar abaixo do diretÛrio base
+                    // Tenta encontrar o arquivo em qualquer lugar abaixo do diret√≥rio base
                     var possibleFiles = Directory.GetFiles(baseDirectory, "ScriptCreateDatabaseDefault.sql", SearchOption.AllDirectories);
                     if (possibleFiles.Length > 0)
                     {
@@ -121,13 +121,13 @@ namespace MCR.API.Migrations
             }
             else
             {
-                // Log mais detalhado para diagnÛstico
+                // Log mais detalhado para diagn√≥stico
                 var availableFiles = Directory.GetFiles(baseDirectory, "*.sql", SearchOption.AllDirectories);
                 var availableDirectories = Directory.GetDirectories(baseDirectory, "*", SearchOption.AllDirectories);
 
-                throw new Exception($"ScriptCreateDatabaseDefault.sql n„o encontrado. DiretÛrio base: {baseDirectory}. " +
-                                  $"Arquivos SQL disponÌveis: {string.Join(", ", availableFiles)}. " +
-                                  $"DiretÛrios disponÌveis: {string.Join(", ", availableDirectories)}");
+                throw new Exception($"ScriptCreateDatabaseDefault.sql n√£o encontrado. Diret√≥rio base: {baseDirectory}. " +
+                                  $"Arquivos SQL dispon√≠veis: {string.Join(", ", availableFiles)}. " +
+                                  $"Diret√≥rios dispon√≠veis: {string.Join(", ", availableDirectories)}");
             }
         }
 
@@ -137,21 +137,21 @@ namespace MCR.API.Migrations
             var connectionString = context.Database.GetConnectionString();
             var isLocalhost = connectionString?.Contains("localhost", StringComparison.OrdinalIgnoreCase) ?? false;
 
-            // Usar Path.Combine que se ajusta automaticamente ‡ plataforma
+            // Usar Path.Combine que se ajusta automaticamente √† plataforma
             string[] pathComponents = { baseDirectory, "Repository", "ScriptsSql", "ScriptInsertInitialData.sql" };
             var sqlFile = Path.Combine(pathComponents);
 
-            // Verificar tambÈm em caminhos alternativos que podem existir no contÍiner Linux
+            // Verificar tamb√©m em caminhos alternativos que podem existir no cont√™iner Linux
             if (!File.Exists(sqlFile))
             {
-                // Tenta com caminho alternativo em min˙sculas
+                // Tenta com caminho alternativo em min√∫sculas
                 pathComponents = new[] { baseDirectory, "repository", "scriptssql", "ScriptInsertInitialData.sql" };
                 sqlFile = Path.Combine(pathComponents);
 
-                // Tenta procurar em outros diretÛrios comuns no contÍiner
+                // Tenta procurar em outros diret√≥rios comuns no cont√™iner
                 if (!File.Exists(sqlFile))
                 {
-                    // Tenta encontrar o arquivo em qualquer lugar abaixo do diretÛrio base
+                    // Tenta encontrar o arquivo em qualquer lugar abaixo do diret√≥rio base
                     var possibleFiles = Directory.GetFiles(baseDirectory, "ScriptInsertInitialData.sql", SearchOption.AllDirectories);
                     if (possibleFiles.Length > 0)
                     {
@@ -167,13 +167,13 @@ namespace MCR.API.Migrations
             }
             else
             {
-                // Log mais detalhado para diagnÛstico
+                // Log mais detalhado para diagn√≥stico
                 var availableFiles = Directory.GetFiles(baseDirectory, "*.sql", SearchOption.AllDirectories);
                 var availableDirectories = Directory.GetDirectories(baseDirectory, "*", SearchOption.AllDirectories);
 
-                throw new Exception($"ScriptInsertInitialData.sql n„o encontrado. DiretÛrio base: {baseDirectory}. " +
-                                  $"Arquivos SQL disponÌveis: {string.Join(", ", availableFiles)}. " +
-                                  $"DiretÛrios disponÌveis: {string.Join(", ", availableDirectories)}");
+                throw new Exception($"ScriptInsertInitialData.sql n√£o encontrado. Diret√≥rio base: {baseDirectory}. " +
+                                  $"Arquivos SQL dispon√≠veis: {string.Join(", ", availableFiles)}. " +
+                                  $"Diret√≥rios dispon√≠veis: {string.Join(", ", availableDirectories)}");
             }
         }
 

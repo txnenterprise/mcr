@@ -45,7 +45,7 @@ namespace MCR.API.Controllers
         public async Task<IActionResult> Cadastrar()
         {
             var model = new SubvencaoFederalModel();
-            var culturas = (await _culturaService.ObterTodosPaginadoAsync()).ToList();
+            var culturas = (await _culturaService.ObterTodosPaginadoAsync(null, null, null, true)).ToList();
             ViewBag.Cultura = culturas.Select(c => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem
             {
                 Value = c.Nome,
@@ -71,7 +71,7 @@ namespace MCR.API.Controllers
         public async Task<IActionResult> Editar(Guid id)
         {
             var entity = await _service.ObterPorIdAsync(id);
-            var culturas = (await _culturaService.ObterTodosPaginadoAsync()).ToList();
+            var culturas = (await _culturaService.ObterTodosPaginadoAsync(null, null, null, true)).ToList();
             ViewBag.Cultura = culturas.Select(c => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem
             {
                 Value = c.Nome,

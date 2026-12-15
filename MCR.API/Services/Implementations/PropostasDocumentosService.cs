@@ -47,6 +47,40 @@ public class PropostasDocumentosService : IPropostasDocumentosService
         return documento;
     }
 
+    /// <summary>
+    /// Cadastra documento a partir do formulário (base64 já pronto), validando a existência
+    /// da proposta antes de gravar (evita violação de FK 23503).
+    /// </summary>
+    public async Task<PropostasDocumentosEntity?> CadastrarDocumentoAsync(Guid propostaId, string tipoDocumento, string arquivoBase64, string arquivoNome, Guid usuarioId)
+    {
+        if (propostaId == Guid.Empty || string.IsNullOrWhiteSpace(arquivoBase64))
+            return null;
+
+        var propostaExiste = await _context.Propostas.AnyAsync(p => p.Id == propostaId);
+        if (!propostaExiste)
+            return null;
+
+        var documento = new PropostasDocumentosEntity
+        {
+            Id = Guid.NewGuid(),
+            PropostaId = propostaId,
+            UserId = usuarioId,
+            DataUpload = DateTime.UtcNow,
+            NomeArquivo = string.IsNullOrWhiteSpace(arquivoNome) ? "arquivo" : arquivoNome,
+            UrlDocumento = arquivoBase64,
+            TipoDocumento = string.IsNullOrWhiteSpace(tipoDocumento) ? "Outros" : tipoDocumento,
+            StatusProposta = await _context.Propostas
+                .Where(p => p.Id == propostaId)
+                .Select(p => p.Status)
+                .FirstOrDefaultAsync()
+        };
+
+        _context.PropostasDocumentos.Add(documento);
+        await _context.SaveChangesAsync();
+
+        return documento;
+    }
+
     public async Task<bool> ExcluirDocumentoAsync(Guid id)
     {
         var documento = await _context.PropostasDocumentos

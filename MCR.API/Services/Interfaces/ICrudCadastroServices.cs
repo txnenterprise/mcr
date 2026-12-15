@@ -8,6 +8,11 @@ namespace MCR.API.Services.Interfaces
         Task<IEnumerable<CulturaEntity>> ObterTodosPaginadoAsync(string cultura = null, string grupoMaturacao = null, string variedade = null, bool? ativo = null, int page = 1, int pageSize = 20);
         Task<CulturaEntity> CadastrarAsync(CulturaEntity entity);
         Task<CulturaEntity> AtualizarAsync(CulturaEntity entity);
+        Task<List<CulturaMaturacaoEntity>> ObterGruposPorCulturaAsync(Guid culturaId);
+        Task<CulturaMaturacaoEntity> SalvarGrupoAsync(Guid culturaId, Guid? id, string nome);
+        Task<bool> ExcluirGrupoAsync(Guid id);
+        Task<CulturaMaturacaoVariedadeEntity> SalvarVariedadeAsync(Guid grupoId, Guid? id, string nome);
+        Task<bool> ExcluirVariedadeAsync(Guid id);
         Task<bool> InativarAsync(Guid id);
         Task<bool> AtivarAsync(Guid id);
     }
@@ -96,6 +101,8 @@ namespace MCR.API.Services.Interfaces
         Task<bool> DesbloquearAsync(string userId);
         Task<bool> ChangePasswordAsync(string userId, string currentPassword, string newPassword);
         Task<(bool Sucesso, string Mensagem)> AlterarUsuarioAsync(MCR.API.Usuario.Domain.DTO.UsuarioAlterarDTO model, Guid usuarioCriadorId);
-        Task<(bool Sucesso, string Mensagem)> SalvarEstruturaInicialAsync(Guid usuarioId, IList<MCR.API.Entities.UsuarioEstruturaNegocioDTO> linhas);
+        Task<(bool Sucesso, string Mensagem)> SalvarEstruturaInicialAsync(Guid usuarioId, IList<MCR.API.Entities.UsuarioEstruturaNegocioDTO> linhas, Guid? vinculoLiderId = null);
+        Task<List<Guid>> ObterCanaisDoUsuarioAsync(Guid usuarioId);
+        Task<bool> PodeEditarUsuarioAsync(Guid usuarioAlvoId, Guid usuarioLogadoId);
     }
 }

@@ -19,9 +19,9 @@ namespace MCR.API.Entities
         public string SeguradoraAnterior { get; set; }
         public bool BemFinanciado { get; set; }
         public string BancoBeneficiarioInformacaoSeguro { get; set; }
-        public string FormaPagamentoSeguro { get; set; }//DÈbito em conta / Boleto / Cart„o crÈdito [ParametrizaÁ„o: para em 4x o parcelamento]
+        public string FormaPagamentoSeguro { get; set; }//D√©bito em conta / Boleto / Cart√£o cr√©dito [Parametriza√ß√£o: para em 4x o parcelamento]
         [Required]
         public int QuantidadeParcelas { get; set; }
-        public string PrazoSeguro { get; set; }//Anual / PrÛ-rata / Plurianual
+        public string PrazoSeguro { get; set; }//Anual / Pr√≥-rata / Plurianual
     }
 }

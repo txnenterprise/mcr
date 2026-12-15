@@ -10,17 +10,20 @@ namespace MCR.API.Components.Usuarios
         private readonly ICorretoraService _corretoraService;
         private readonly ICanalService _canalService;
         private readonly IPontoAtendimentoService _pontoAtendimentoService;
+        private readonly IUsuarioService _usuarioService;
         private readonly IHttpContextAccessor _httpContextAccessor;
 
         public UsuarioCadastroViewComponent(
             ICorretoraService corretoraService,
             ICanalService canalService,
             IPontoAtendimentoService pontoAtendimentoService,
+            IUsuarioService usuarioService,
             IHttpContextAccessor httpContextAccessor)
         {
             _corretoraService = corretoraService;
             _canalService = canalService;
             _pontoAtendimentoService = pontoAtendimentoService;
+            _usuarioService = usuarioService;
             _httpContextAccessor = httpContextAccessor;
         }
 
@@ -28,14 +31,38 @@ namespace MCR.API.Components.Usuarios
         {
             var model = new UsuarioCadastroDTO();
 
-            ViewData["ListaPerfis"] = new List<SelectListItem>
+            // Perfis criáveis pelo usuário logado (mesma regra do UsuarioPageController.ObterPerfisCriaveis)
+            var perfilLogado = _httpContextAccessor.HttpContext?.User?
+                .FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
+            var perfisCriaveis = perfilLogado switch
             {
-                new() { Text = "Administrador", Value = "Administrador" },
-                new() { Text = "Corretor", Value = "Corretor" },
-                new() { Text = "Gestor do Canal", Value = "Gestor do Canal" },
-                new() { Text = "Consultor", Value = "Consultor" },
-                new() { Text = "Assistente", Value = "Assistente" }
+                "Administrador" => new List<string> { "Administrador", "Corretor", "Gestor do Canal", "Consultor", "Assistente" },
+                "Corretor" => new List<string> { "Gestor do Canal", "Consultor", "Assistente" },
+                "Gestor do Canal" => new List<string> { "Consultor", "Assistente" },
+                "Consultor" => new List<string> { "Assistente" },
+                _ => new List<string>()
             };
+
+            ViewData["ListaPerfis"] = perfisCriaveis
+                .Select(p => new SelectListItem { Text = p, Value = p })
+                .ToList();
+
+            // Consultores visíveis pelo logado (para o vínculo do assistente)
+            var consultores = (await _usuarioService.ObterTodosPaginadoAsync(null, null, 1, 200))
+                .Where(u => u.Success && u.Role == "Consultor")
+                .Select(u => new { u.Id, Text = u.Name ?? u.UserName })
+                .OrderBy(u => u.Text)
+                .ToList();
+            ViewBag.Consultores = new SelectList(consultores, "Id", "Text");
+
+            // Logado é consultor? → pré-seleciona ele próprio como vínculo padrão do assistente
+            var perfilLogado2 = _httpContextAccessor.HttpContext?.User?
+                .FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
+            var meuIdStr = _httpContextAccessor.HttpContext?.User?
+                .FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            ViewBag.VinculoConsultorDefault = (perfilLogado2 == "Consultor" && Guid.TryParse(meuIdStr, out var meuIdC))
+                ? meuIdC
+                : (Guid?)null;
 
             var corretoraLista = (await _corretoraService.ObterTodosAsync()).ToList();
             if (corretoraLista.Count == 1)

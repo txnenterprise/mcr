@@ -22,9 +22,19 @@ namespace MCR.API.Services.Implementations
                 return new CanalEntity
                 {
                     Sucesso = false,
-                    Mensagem = "Canal não encontrado ou excluído."
+                    Mensagem = "Canal n�o encontrado ou exclu�do."
                 };
             }
+
+            // Vínculos: PAs do canal (quantidade + nomes para a tela Gerenciar)
+            var pas = await _context.PontosAtendimento
+                .Where(p => p.CanalId == id && !p.Excluido)
+                .OrderBy(p => p.NomeFantasia)
+                .Select(p => p.NomeFantasia)
+                .ToListAsync();
+            retorno.QuantidadePAsAssociados = pas.Count;
+            retorno.NomesPAsVinculados = pas;
+
             retorno.Sucesso = true;
             return retorno;
         }
@@ -72,6 +82,12 @@ namespace MCR.API.Services.Implementations
         {
             entity.Ativo = true;
             entity.Excluido = false;
+            entity.ImagemLogo ??= "";
+
+            // Select da corretora vem disabled quando há apenas 1 → valor não é enviado;
+            // atribui automaticamente a única corretora ativa para o canal não ficar órfão
+            if (!entity.CorretoraId.HasValue)
+                entity.CorretoraId = await ObterUnicaCorretoraAtivaIdAsync();
 
             _context.Canais.Add(entity);
             var retorno = await _context.SaveChangesAsync();
@@ -82,11 +98,24 @@ namespace MCR.API.Services.Implementations
 
         public async Task<CanalEntity> AtualizarAsync(CanalEntity entity)
         {
+            entity.ImagemLogo ??= "";
+            if (!entity.CorretoraId.HasValue)
+                entity.CorretoraId = await ObterUnicaCorretoraAtivaIdAsync();
             _context.Canais.Update(entity);
             var retorno = await _context.SaveChangesAsync();
             entity.Sucesso = retorno > 0;
             entity.Mensagem = retorno > 0 ? "Atualizado com sucesso." : "Não foi possível atualizar. Feche a tela e tente novamente.";
             return entity;
+        }
+
+        private async Task<Guid?> ObterUnicaCorretoraAtivaIdAsync()
+        {
+            var corretoras = await _context.CorretoraEntity
+                .Where(c => c.Ativa)
+                .Take(2)
+                .Select(c => c.Id)
+                .ToListAsync();
+            return corretoras.Count == 1 ? corretoras[0] : null;
         }
     }
 }

@@ -271,7 +271,10 @@ var cotacaoAgricolaJS = {
                         return { value: String(v), text: t };
                     })
                 );
-                atualizarSelect(opcoes, null);
+                // Preserva a seleção atual apenas se o produto aceitar o valor
+                var valorAtual = $tipoSolo.val();
+                var mantem = valorAtual && opcoes.some(function (o) { return o.value === String(valorAtual); }) ? valorAtual : null;
+                atualizarSelect(opcoes, mantem);
             });
         }
 
@@ -309,7 +312,10 @@ var cotacaoAgricolaJS = {
                         return { value: v, text: v };
                     })
                 );
-                atualizarSelect(opcoes, null);
+                // Preserva a seleção atual apenas se o produto aceitar o valor
+                var valorAtual = $classificacaoSolo.val();
+                var mantem = valorAtual && opcoes.some(function (o) { return o.value === String(valorAtual); }) ? valorAtual : null;
+                atualizarSelect(opcoes, mantem);
             });
         }
 
@@ -439,6 +445,13 @@ var cotacaoAgricolaJS = {
                         diagnostico += '<li class="mb-1"><i class="bi bi-exclamation-triangle text-warning me-1"></i> ' + d + '</li>';
                     });
                 }
+                // Erros de validação do motor (campos obrigatórios) — antes não eram exibidos
+                var errosVal = motor.errosValidacao || r.errosValidacao;
+                if (errosVal && errosVal.length > 0) {
+                    errosVal.forEach(function (e) {
+                        diagnostico += '<li class="mb-1"><i class="bi bi-x-octagon text-danger me-1"></i> <strong>' + (e.campo || e.Campo || 'Campo') + ':</strong> ' + (e.mensagem || e.Mensagem || '') + '</li>';
+                    });
+                }
                 if (motor.detalheTaxas) {
                     diagnostico += '<li class="mb-1"><i class="bi bi-info-circle text-info me-1"></i> ' + motor.detalheTaxas + '</li>';
                 }
@@ -480,6 +493,83 @@ var cotacaoAgricolaJS = {
 
         } else
             notify.error(r.message);
+    },
+
+    // Callback do botão "Calcular" (form #formCadastrar): mostra o detalhamento
+    // do motor na própria tela quando não há propostas; redireciona ao Gerenciar quando há.
+    onSuccessCallbackCadastrar: function (r) {
+        cotacaoAgricolaJS._submitting = false;
+        cotacaoAgricolaJS.ultimaResposta = r;
+        console.log("[CotacaoAgricola] --- RESPOSTA CADASTRAR ---", r);
+
+        if (r.success === true && r.cotacaoId) {
+            var motor = r.motorDiagnostico;
+            if (motor && motor.qtdPropostasGravadas > 0) {
+                notify.success("Cotação Salva", r.message || "Propostas geradas com sucesso.");
+                window.location.href = '/CotacaoAgricola/Gerenciar/' + r.cotacaoId;
+                return;
+            }
+            // Sem propostas: exibir verificação passo a passo na própria tela
+            cotacaoAgricolaJS.renderizarDiagnostico(r);
+            notify.error("Cotação criada sem propostas", "Confira a verificação passo a passo abaixo e ajuste os campos.");
+            return;
+        }
+
+        // Falha (validação do motor / erro de negócio)
+        cotacaoAgricolaJS.renderizarDiagnostico(r);
+        notify.error(r.message || "Erro ao processar cotação.");
+    },
+
+    // Monta e injeta o HTML do diagnóstico do motor em #container_propostas
+    renderizarDiagnostico: function (r) {
+        var container = document.getElementById('container_propostas');
+        if (!container) return;
+        var motor = r.motorDiagnostico;
+        var diagnostico = "";
+
+        if (motor && motor.passoAPasso && motor.passoAPasso.length > 0) {
+            motor.passoAPasso.forEach(function (p) {
+                var icon = p.sucesso
+                    ? '<i class="bi bi-check-circle text-success me-1"></i>'
+                    : '<i class="bi bi-x-circle text-danger me-1"></i>';
+                diagnostico += '<li class="mb-2">' + icon + ' <strong>' + p.etapa + ':</strong> ' + p.mensagem;
+                if (p.dica) {
+                    diagnostico += '<br/><span class="text-muted ms-4"><i class="bi bi-lightbulb text-warning me-1"></i>' + p.dica + '</span>';
+                }
+                if (p.produtosExcluidos && p.produtosExcluidos.length > 0) {
+                    diagnostico += '<ul class="list-unstyled ms-4 mt-1 mb-0">';
+                    p.produtosExcluidos.forEach(function (ex) {
+                        diagnostico += '<li style="font-size:0.85rem"><i class="bi bi-dash text-danger me-1"></i><em>' + ex.nomeProduto + '</em> — ' + ex.motivo + '</li>';
+                    });
+                    diagnostico += '</ul>';
+                }
+                diagnostico += '</li>';
+            });
+        } else if (motor && motor.motivoSemPropostas) {
+            motor.motivoSemPropostas.split(" | ").forEach(function (d) {
+                diagnostico += '<li class="mb-1"><i class="bi bi-exclamation-triangle text-warning me-1"></i> ' + d + '</li>';
+            });
+        }
+
+        var errosVal = (motor && motor.errosValidacao) || r.errosValidacao;
+        if (errosVal && errosVal.length > 0) {
+            errosVal.forEach(function (e) {
+                diagnostico += '<li class="mb-1"><i class="bi bi-x-octagon text-danger me-1"></i> <strong>' + (e.campo || e.Campo || 'Campo') + ':</strong> ' + (e.mensagem || e.Mensagem || '') + '</li>';
+            });
+        }
+        if (motor && motor.detalheTaxas) {
+            diagnostico += '<li class="mb-1"><i class="bi bi-info-circle text-info me-1"></i> ' + motor.detalheTaxas + '</li>';
+        }
+
+        container.innerHTML = '<div class="card pt-3" style="border-radius:15px;border-color:var(--color-primary)">' +
+            '<div class="card-body pt-3" style="color:var(--color-primary)">' +
+            '<div class="row"><div class="col-12 text-center">' +
+            '<h5>Não há propostas disponíveis</h5>' +
+            (diagnostico ? '<div class="mt-3 text-start" style="max-width:700px;margin:0 auto">' +
+                '<p class="text-muted mb-2"><strong>Verificação passo a passo:</strong></p>' +
+                '<ul class="list-unstyled mb-0">' + diagnostico + '</ul>' +
+            '</div>' : '<p class="text-muted mt-2">' + (r.message || '') + '</p>') +
+            '</div></div></div></div>';
     },
 
     // Funções para o modal de seleção de clientes

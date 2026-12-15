@@ -13,8 +13,14 @@ class DashboardManager {
         this.dashboardData = {};
         this.charts = {};
         this.chartsInitialized = false;
-        this.currentChartType = 'pie'; // Tipo padrão
-        
+        // Tipo por gráfico (padrão moderno: rosca; taxa = barras)
+        this.chartTypes = {
+            qtd: 'doughnut',      // Propostas por Status → Rosca
+            area: 'bar',          // Área Segurada por Status → Barras
+            status: 'line',       // Prêmio por Status → Linhas
+            taxa: 'bar'
+        };
+
         this.init();
     }
 
@@ -74,6 +80,129 @@ class DashboardManager {
             if (this.dashboardData) {
                 this.updateCharts(this.dashboardData);
             }
+
+            // Gráficos por Ponto de Atendimento (PA)
+            this.loadPaData();
+        }
+    }
+
+    // ======== Dashboards por Ponto de Atendimento (PA) ========
+    async loadPaData(filters) {
+        try {
+            const response = await fetch('/api/dashboard/pa-data', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(filters || this.getCurrentFilters())
+            });
+            if (!response.ok) {
+                console.error('pa-data HTTP', response.status);
+                return;
+            }
+            const data = await response.json();
+            this.renderPaCharts(Array.isArray(data) ? data : []);
+        } catch (e) {
+            console.error('Erro ao carregar dados por PA:', e);
+        }
+    }
+
+    renderPaCharts(rows) {
+        // Destruir charts anteriores
+        ['paPremio', 'paQtd', 'paArea', 'paTaxa'].forEach(k => {
+            if (this.charts[k]) {
+                this.charts[k].destroy();
+                this.charts[k] = null;
+            }
+        });
+
+        const vazio = !rows || rows.length === 0;
+        const labels = vazio ? ['Sem dados'] : rows.map(r => (r.paNome && r.paNome.trim()) ? r.paNome : 'Sem PA');
+        const premio = vazio ? [0] : rows.map(r => Number(r.premio || 0));
+        const qtd = vazio ? [0] : rows.map(r => Number(r.propostas || 0));
+        const area = vazio ? [0] : rows.map(r => Number(r.area || 0));
+        const taxa = vazio ? [0] : rows.map(r => Number(r.taxa || 0));
+        const conversao = vazio ? [0] : rows.map(r => Number(r.conversao || 0));
+
+        const fmtMoeda = (v) => 'R$ ' + Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+        const fmtNum = (v) => Number(v).toLocaleString('pt-BR');
+        const fmtPct = (v) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+
+        // Barras horizontais (PA com nomes longos ficam legíveis)
+        const criarHorizontal = (canvasId, key, values, title, color, fmt) => {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas || typeof Chart === 'undefined') return;
+            this.charts[key] = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: title,
+                        data: values,
+                        backgroundColor: color + 'CC',
+                        borderColor: color,
+                        borderWidth: 1,
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: (ctx) => ' ' + fmt(ctx.parsed.x) } }
+                    },
+                    scales: {
+                        x: { beginAtZero: true, ticks: { callback: (v) => fmt(v) } }
+                    }
+                }
+            });
+        };
+
+        criarHorizontal('paPremioChart', 'paPremio', premio, 'Prêmio (R$)', '#e9a13b', fmtMoeda);
+        criarHorizontal('paQtdChart', 'paQtd', qtd, 'Propostas', '#3d7bd9', fmtNum);
+        criarHorizontal('paAreaChart', 'paArea', area, 'Área (ha)', '#2e9e5b', fmtNum);
+
+        // Taxa média (barra) + Conversão (linha) —2 datasets
+        const canvasTaxa = document.getElementById('paTaxaChart');
+        if (canvasTaxa && typeof Chart !== 'undefined') {
+            this.charts.paTaxa = new Chart(canvasTaxa.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Taxa Média (%)',
+                            data: taxa,
+                            backgroundColor: 'rgba(111, 166, 206, 0.85)',
+                            borderColor: '#6fa6ce',
+                            borderWidth: 1,
+                            borderRadius: 6
+                        },
+                        {
+                            label: 'Conversão (%)',
+                            data: conversao,
+                            type: 'line',
+                            borderColor: '#e94560',
+                            backgroundColor: '#e94560',
+                            pointRadius: 5,
+                            pointHoverRadius: 7,
+                            tension: 0.3,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: true, position: 'bottom' },
+                        tooltip: { callbacks: { label: (ctx) => ' ' + ctx.dataset.label + ': ' + fmtPct(ctx.parsed.y) } }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { callback: (v) => v + '%' } }
+                    }
+                }
+            });
         }
     }
 
@@ -295,15 +424,6 @@ class DashboardManager {
             this.exportData();
         });
 
-        // Controles de gráficos
-        document.querySelectorAll('.chart-type-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const chart = e.target.dataset.chart;
-                const type = e.target.dataset.type;
-                this.changeChartType(chart, type);
-            });
-        });
-
         // Filtros dependentes
         document.getElementById('canalSelect').addEventListener('change', () => {
             this.updatePAFilter();
@@ -367,7 +487,7 @@ class DashboardManager {
                 console.log('Quantidade de registros StatusData:', Object.keys(data.StatusData || {}).length);
                 
                 // Só atualizar summary se tivermos dados válidos
-                if (data && data.StatusData) {
+                if (data && (data.StatusData || data.statusData)) {
                     this.updateSummary();
                 } else {
                     console.log('Dados inválidos, mantendo valores do ViewBag');
@@ -379,6 +499,9 @@ class DashboardManager {
                 
                 // Atualizar gráficos
                 this.updateCharts(data);
+
+                // Atualizar dashboards por PA com os mesmos filtros
+                this.loadPaData(filters);
             } else {
                 console.error('Erro ao carregar dados do dashboard');
                 this.showError('Erro ao carregar dados do dashboard');
@@ -495,162 +618,74 @@ class DashboardManager {
     updateCharts(data) {
         // Destruir gráficos existentes
         this.destroyCharts();
-        
+
         // Gerar dados dinâmicos baseados no StatusData
         const chartData = this.generateChartData(data);
-        
+
         // Criar gráficos com dados dinâmicos
+        this.createQtdChart(chartData.qtd);
         this.createAreaChart(chartData.area);
-        this.createSeguradoraChart(chartData.seguradora);
         this.createStatusChart(chartData.status);
-        
+        this.createTaxaChart(chartData.taxa);
+
         // Configurar botões de controle
         this.setupChartControls();
-        
+
         // Atualizar status de inicialização
         this.chartsInitialized = true;
-        
+
         console.log('Gráficos atualizados com sucesso');
     }
 
     // Gerar dados para gráficos baseados no StatusData
     generateChartData(data) {
-        console.log('Gerando dados de gráficos...');
-        console.log('Dados recebidos:', data);
-        
-        // Verificar se temos StatusData
         const statusData = data?.StatusData || data?.statusData || {};
-        console.log('StatusData encontrado:', statusData);
-        
-        if (!statusData || Object.keys(statusData).length === 0) {
-            console.log('Nenhum StatusData encontrado, usando dados vazios');
+        const statusEntries = Object.entries(statusData);
+
+        if (statusEntries.length === 0) {
             return this.getEmptyChartData();
         }
-        
-        const statusEntries = Object.entries(statusData);
-        console.log('StatusEntries:', statusEntries);
-        
+
         return {
-            area: this.generateAreaChartData(statusEntries),
-            seguradora: this.generateSeguradoraChartData(statusEntries),
-            status: this.generateStatusChartData(statusEntries)
+            qtd: this.generateSimpleChartData(statusEntries, s => s.Qtd ?? s.qtd ?? 0, 'Propostas por Status'),
+            area: this.generateSimpleChartData(statusEntries, s => Number(s.Area ?? s.area ?? 0), 'Área Segurada por Status (ha)'),
+            status: this.generateSimpleChartData(statusEntries, s => Number(s.Premio ?? s.premio ?? 0), 'Prêmio por Status (R$)'),
+            taxa: this.generateSimpleChartData(statusEntries, s => Number(s.Taxa ?? s.taxa ?? 0), 'Taxa Média por Status (%)')
         };
     }
 
-    // Gerar dados do gráfico de área baseado no StatusData
-    generateAreaChartData(statusEntries) {
-        console.log('Gerando dados de área...');
-        console.log('StatusEntries recebidos:', statusEntries);
-        
-        if (statusEntries.length === 0) {
-            return {
-                labels: ['Nenhum dado'],
-                values: [0],
-                title: 'Área por Status (ha)'
-            };
-        }
-
-        const labels = statusEntries.map(([status, _]) => status);
-        const values = statusEntries.map(([_, statusData]) => {
-            const raw = statusData.Area ?? statusData.area ?? 0;
-            return Number(raw);
-        });
-        
-        console.log('Área - Labels:', labels);
-        console.log('Área - Values:', values);
-        
+    generateSimpleChartData(statusEntries, valueSelector, title) {
         return {
-            labels: labels,
-            values: values,
-            title: 'Área Segurada por Status (ha)'
-        };
-    }
-
-    // Gerar dados do gráfico de quantidade baseado no StatusData
-    generateSeguradoraChartData(statusEntries) {
-        console.log('Gerando dados de quantidade...');
-        console.log('StatusEntries recebidos:', statusEntries);
-        
-        if (statusEntries.length === 0) {
-            return {
-                labels: ['Nenhum dado'],
-                values: [0],
-                title: 'Propostas por Status'
-            };
-        }
-
-        const labels = statusEntries.map(([status, _]) => status);
-        const values = statusEntries.map(([_, statusData]) => statusData.qtd || 0);
-        
-        console.log('Quantidade - Labels:', labels);
-        console.log('Quantidade - Values:', values);
-        
-        return {
-            labels: labels,
-            values: values,
-            title: 'Quantidade de Propostas por Status'
-        };
-    }
-
-    // Gerar dados do gráfico de prêmio baseado no StatusData
-    generateStatusChartData(statusEntries) {
-        console.log('Gerando dados de prêmio...');
-        console.log('StatusEntries recebidos:', statusEntries);
-        
-        if (statusEntries.length === 0) {
-            return {
-                labels: ['Nenhum dado'],
-                values: [0],
-                title: 'Prêmio Total por Status (R$)'
-            };
-        }
-
-        const labels = statusEntries.map(([status, _]) => status);
-        const values = statusEntries.map(([_, statusData]) => statusData.premio || 0);
-        
-        console.log('Prêmio - Labels:', labels);
-        console.log('Prêmio - Values:', values);
-        
-        return {
-            labels: labels,
-            values: values,
-            title: 'Prêmio Total por Status (R$)'
+            labels: statusEntries.map(([status]) => status),
+            values: statusEntries.map(([, s]) => valueSelector(s)),
+            title: title
         };
     }
 
     // Dados vazios para gráficos
     getEmptyChartData() {
+        const vazio = { labels: ['Sem dados'], values: [0] };
         return {
-            area: {
-                labels: ['Nenhum dado'],
-                values: [0],
-                title: 'Área Segurada por Status (ha)'
-            },
-            seguradora: {
-                labels: ['Nenhum dado'],
-                values: [0],
-                title: 'Quantidade de Propostas por Status'
-            },
-            status: {
-                labels: ['Nenhum dado'],
-                values: [0],
-                title: 'Prêmio Total por Status (R$)'
-            }
+            qtd: { ...vazio, title: 'Propostas por Status' },
+            area: { ...vazio, title: 'Área Segurada por Status (ha)' },
+            status: { ...vazio, title: 'Prêmio por Status (R$)' },
+            taxa: { ...vazio, title: 'Taxa Média por Status (%)' }
         };
     }
 
-
     updateSummary() {
-        console.log('updateSummary() chamado - Stack trace:', new Error().stack);
-        
+        // Dados do servidor/API podem vir em camelCase (System.Text.Json)
+        const sd = this.dashboardData?.StatusData || this.dashboardData?.statusData;
+        const subtotal = this.dashboardData?.Subtotal || this.dashboardData?.subtotal;
+
         // Só atualizar se tivermos dados válidos do dashboard
-        if (!this.dashboardData || !this.dashboardData.StatusData) {
+        if (!this.dashboardData || !sd) {
             console.log('Dados do dashboard não disponíveis, mantendo valores do ViewBag');
             return;
         }
 
         // Verificar se StatusData tem dados válidos
-        const statusEntries = Object.entries(this.dashboardData.StatusData);
+        const statusEntries = Object.entries(sd);
         if (statusEntries.length === 0) {
             console.log('StatusData vazio, mantendo valores do ViewBag');
             return;
@@ -662,12 +697,12 @@ class DashboardManager {
         let premioTotal = 0;
         let lmiTotal = 0;
 
-        if (this.dashboardData.Subtotal) {
+        if (subtotal) {
             // Usar subtotal separado
-            totalPropostas = this.dashboardData.Subtotal.Qtd || 0;
-            areaTotal = this.dashboardData.Subtotal.Area || 0;
-            premioTotal = this.dashboardData.Subtotal.Premio || 0;
-            lmiTotal = this.dashboardData.Subtotal.LMI || 0;
+            totalPropostas = subtotal.Qtd ?? subtotal.qtd ?? 0;
+            areaTotal = subtotal.Area ?? subtotal.area ?? 0;
+            premioTotal = subtotal.Premio ?? subtotal.premio ?? 0;
+            lmiTotal = subtotal.LMI ?? subtotal.lmi ?? 0;
         } else {
             // Calcular dos dados de status (fallback)
             statusEntries.forEach(([key, status]) => {
@@ -714,72 +749,44 @@ class DashboardManager {
                 currency: 'BRL' 
             });
         }
+
+        // KPIs novos: Taxa média e Produtividade média (atualizam ao filtrar)
+        const taxaEl = document.getElementById('taxaMedia');
+        if (taxaEl && subtotal) {
+            taxaEl.textContent = Number(subtotal.Taxa ?? subtotal.taxa ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+        }
+        const prodEl = document.getElementById('produtividadeMedia');
+        if (prodEl && subtotal) {
+            prodEl.textContent = Number(subtotal.Produtividade ?? subtotal.produtividade ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
     }
 
     initializeCharts() {
-        // Verificar se Chart.js está disponível
         if (typeof Chart === 'undefined') {
             console.error('Chart.js não está carregado');
             return false;
         }
 
-        // Verificar se os canvas existem
-        const areaCanvas = document.getElementById('areaChart');
-        const seguradoraCanvas = document.getElementById('seguradoraChart');
-        const statusCanvas = document.getElementById('statusChart');
-
-        if (!areaCanvas || !seguradoraCanvas || !statusCanvas) {
-            console.error('Canvas dos gráficos não encontrados');
+        const canvasIds = ['qtdChart', 'areaChart', 'statusChart', 'taxaChart'];
+        const missing = canvasIds.filter(id => !document.getElementById(id));
+        if (missing.length) {
+            console.error('Canvas não encontrados:', missing);
             return false;
         }
 
-        // Destruir gráficos existentes se houver
         this.destroyCharts();
-
-        console.log('Inicializando gráficos...');
-        
         try {
-            // Usar dados do dashboard se disponível, senão usar dados de exemplo
-            const chartData = this.dashboardData ? {
-                Area: this.dashboardData.Area || {
-                    labels: ['Soja', 'Milho', 'Algodão', 'Café'],
-                    values: [1200, 800, 600, 400]
-                },
-                Seguradora: this.dashboardData.Seguradora || {
-                    labels: ['Seguradora A', 'Seguradora B', 'Seguradora C'],
-                    values: [1500, 1000, 500]
-                },
-                Status: this.dashboardData.Status || {
-                    labels: ['Aguardando Transmissão', 'Proposta Aceita', 'Apólice Emitida'],
-                    values: [800, 1200, 1000]
-                }
-            } : {
-                Area: {
-                    labels: ['Soja', 'Milho', 'Algodão', 'Café'],
-                    values: [1200, 800, 600, 400]
-                },
-                Seguradora: {
-                    labels: ['Seguradora A', 'Seguradora B', 'Seguradora C'],
-                    values: [1500, 1000, 500]
-                },
-                Status: {
-                    labels: ['Aguardando Transmissão', 'Proposta Aceita', 'Apólice Emitida'],
-                    values: [800, 1200, 1000]
-                }
-            };
+            const chartData = this.dashboardData
+                ? this.generateChartData(this.dashboardData)
+                : this.getEmptyChartData();
 
-            console.log('Dados dos gráficos:', chartData);
-
-            // Criar gráficos
-            this.createAreaChart(chartData.Area);
-            this.createSeguradoraChart(chartData.Seguradora);
-            this.createStatusChart(chartData.Status);
-
-            // Configurar botões de controle
+            this.createQtdChart(chartData.qtd);
+            this.createAreaChart(chartData.area);
+            this.createStatusChart(chartData.status);
+            this.createTaxaChart(chartData.taxa);
             this.setupChartControls();
 
             this.chartsInitialized = true;
-            console.log('Gráficos inicializados com sucesso');
             return true;
         } catch (error) {
             console.error('Erro ao inicializar gráficos:', error);
@@ -802,268 +809,136 @@ class DashboardManager {
 
     setupChartControls() {
         document.querySelectorAll('.chart-type-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const chartName = e.target.dataset.chart;
-                const chartType = e.target.dataset.type;
+            // onclick (e não addEventListener) para não acumular handlers a cada updateCharts
+            btn.onclick = (e) => {
+                const chartName = e.currentTarget.dataset.chart;
+                const chartType = e.currentTarget.dataset.type;
                 this.changeChartType(chartName, chartType);
-            });
+            };
         });
     }
 
-    createAreaChart(data) {
-        console.log('Criando gráfico de área:', data);
-        const canvas = document.getElementById('areaChart');
+    // Cria gráfico genérico com tipo configurado em this.chartTypes[key]
+    createTypedChart(key, canvasId, data) {
+        const canvas = document.getElementById(canvasId);
         if (!canvas) {
-            console.error('Canvas areaChart não encontrado');
+            console.error('Canvas não encontrado:', canvasId);
             return false;
         }
-        
-        // Verificar se os dados existem
         if (!data || !data.labels || !data.values) {
-            console.error('Dados do gráfico de área inválidos:', data);
+            console.error('Dados inválidos para', canvasId, data);
             return false;
         }
-        
-        const ctx = canvas.getContext('2d');
-        
-        try {
-            this.charts.area = new Chart(ctx, {
-                type: this.currentChartType || 'pie',
-                data: {
-                    labels: data.labels,
-                    datasets: [{
-                        label: data.title,
-                        data: data.values,
-                        backgroundColor: this.getChartColors(data.labels.length),
-                        borderColor: this.getChartColors(data.labels.length, true),
-                        borderWidth: 1
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        title: {
-                            display: true,
-                            text: data.title
-                        },
-                        legend: {
-                            display: true,
-                            position: 'bottom',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 20,
-                                generateLabels: function(chart) {
-                                    const data = chart.data;
-                                    if (data.labels.length && data.datasets.length) {
-                                        return data.labels.map((label, i) => ({
-                                            text: label,
-                                            fillStyle: data.datasets[0].backgroundColor[i],
-                                            strokeStyle: data.datasets[0].borderColor[i],
-                                            lineWidth: data.datasets[0].borderWidth,
-                                            pointStyle: 'circle',
-                                            hidden: false,
-                                            index: i
-                                        }));
-                                    }
-                                    return [];
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-            
-            console.log('Gráfico de área criado com sucesso');
-            return true;
-        } catch (error) {
-            console.error('Erro ao criar gráfico de área:', error);
-            return false;
-        }
-    }
 
-    createSeguradoraChart(data) {
-        console.log('Criando gráfico de seguradora:', data);
-        const canvas = document.getElementById('seguradoraChart');
-        if (!canvas) {
-            console.error('Canvas seguradoraChart não encontrado');
-            return false;
-        }
-        
-        // Verificar se os dados existem
-        if (!data || !data.labels || !data.values) {
-            console.error('Dados do gráfico de seguradora inválidos:', data);
-            return false;
-        }
-        
-        const ctx = canvas.getContext('2d');
-        
+        const type = this.chartTypes[key] || 'doughnut';
+        const isCircular = type === 'pie' || type === 'doughnut';
+        const isCurrency = (key === 'status');
+        const colors = this.getChartColors(data.labels.length);
+
         try {
-            this.charts.seguradora = new Chart(ctx, {
-                type: this.currentChartType || 'pie',
+            this.charts[key] = new Chart(canvas.getContext('2d'), {
+                type: type,
                 data: {
                     labels: data.labels,
                     datasets: [{
                         label: data.title,
                         data: data.values,
-                        backgroundColor: this.getChartColors(data.labels.length),
-                        borderColor: this.getChartColors(data.labels.length, true),
-                        borderWidth: 1
+                        backgroundColor: isCircular ? colors : colors.map(c => c + 'CC'),
+                        borderColor: isCircular ? '#ffffff' : colors,
+                        borderWidth: isCircular ? 2 : 1,
+                        borderRadius: isCircular ? 0 : 6,
+                        fill: type === 'line',
+                        tension: 0.4,
+                        pointRadius: type === 'line' ? 4 : undefined
                     }]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    cutout: type === 'doughnut' ? '58%' : undefined,
                     plugins: {
-                        title: {
-                            display: true,
-                            text: data.title
-                        },
+                        title: { display: false },
                         legend: {
                             display: true,
                             position: 'bottom',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 20,
-                                generateLabels: function(chart) {
-                                    const data = chart.data;
-                                    if (data.labels.length && data.datasets.length) {
-                                        return data.labels.map((label, i) => ({
-                                            text: label,
-                                            fillStyle: data.datasets[0].backgroundColor[i],
-                                            strokeStyle: data.datasets[0].borderColor[i],
-                                            lineWidth: data.datasets[0].borderWidth,
-                                            pointStyle: 'circle',
-                                            hidden: false,
-                                            index: i
-                                        }));
-                                    }
-                                    return [];
+                            labels: { usePointStyle: true, padding: 14, font: { size: 11 } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => {
+                                    const v = ctx.parsed.y !== undefined ? ctx.parsed.y : ctx.parsed;
+                                    if (isCurrency) return ' ' + this.formatCurrency(v);
+                                    if (key === 'taxa') return ' ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + '%';
+                                    if (key === 'area') return ' ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + ' ha';
+                                    return ' ' + Number(v).toLocaleString('pt-BR');
                                 }
                             }
                         }
                     },
-                    scales: this.currentChartType === 'pie' ? {} : {
+                    scales: isCircular ? {} : {
                         y: {
-                            beginAtZero: true
+                            beginAtZero: true,
+                            ticks: {
+                                callback: (v) => {
+                                    if (isCurrency) return 'R$ ' + Number(v).toLocaleString('pt-BR');
+                                    if (key === 'taxa') return v + '%';
+                                    return Number(v).toLocaleString('pt-BR');
+                                }
+                            }
                         }
                     }
                 }
             });
-            
-            console.log('Gráfico de seguradora criado com sucesso');
             return true;
         } catch (error) {
-            console.error('Erro ao criar gráfico de seguradora:', error);
+            console.error('Erro ao criar gráfico', canvasId, error);
             return false;
         }
+    }
+
+    createQtdChart(data) {
+        return this.createTypedChart('qtd', 'qtdChart', data);
+    }
+
+    createAreaChart(data) {
+        return this.createTypedChart('area', 'areaChart', data);
     }
 
     createStatusChart(data) {
-        console.log('Criando gráfico de status:', data);
-        const canvas = document.getElementById('statusChart');
-        if (!canvas) {
-            console.error('Canvas statusChart não encontrado');
-            return false;
-        }
-        
-        // Verificar se os dados existem
-        if (!data || !data.labels || !data.values) {
-            console.error('Dados do gráfico de status inválidos:', data);
-            return false;
-        }
-        
-        const ctx = canvas.getContext('2d');
-        
-        try {
-            this.charts.status = new Chart(ctx, {
-                type: this.currentChartType || 'pie',
-                data: {
-                    labels: data.labels,
-                    datasets: [{
-                        label: data.title,
-                        data: data.values,
-                        backgroundColor: this.getChartColors(data.labels.length),
-                        borderColor: this.getChartColors(data.labels.length, true),
-                        borderWidth: 1
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        title: {
-                            display: true,
-                            text: data.title
-                        },
-                        legend: {
-                            display: true,
-                            position: 'bottom',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 20,
-                                generateLabels: function(chart) {
-                                    const data = chart.data;
-                                    if (data.labels.length && data.datasets.length) {
-                                        return data.labels.map((label, i) => ({
-                                            text: label,
-                                            fillStyle: data.datasets[0].backgroundColor[i],
-                                            strokeStyle: data.datasets[0].borderColor[i],
-                                            lineWidth: data.datasets[0].borderWidth,
-                                            pointStyle: 'circle',
-                                            hidden: false,
-                                            index: i
-                                        }));
-                                    }
-                                    return [];
-                                }
-                            }
-                        }
-                    },
-                    scales: this.currentChartType === 'pie' ? {} : {
-                        y: {
-                            beginAtZero: true
-                        }
-                    }
-                }
-            });
-            
-            console.log('Gráfico de status criado com sucesso');
-            return true;
-        } catch (error) {
-            console.error('Erro ao criar gráfico de status:', error);
-            return false;
-        }
+        return this.createTypedChart('status', 'statusChart', data);
+    }
+
+    createTaxaChart(data) {
+        return this.createTypedChart('taxa', 'taxaChart', data);
     }
 
     changeChartType(chartName, type) {
         console.log(`Alterando gráfico ${chartName} para tipo ${type}`);
-        
-        // Atualizar tipo atual
-        this.currentChartType = type;
 
-        // Atualizar botões ativos
-        document.querySelectorAll(`[data-chart]`).forEach(btn => {
+        // Atualizar apenas o tipo daquele gráfico
+        this.chartTypes[chartName] = type;
+
+        // Atualizar botões ativos do mesmo gráfico
+        document.querySelectorAll(`[data-chart="${chartName}"]`).forEach(btn => {
             btn.classList.remove('active');
         });
-        document.querySelectorAll(`[data-chart="${type}"]`).forEach(btn => {
-            btn.classList.add('active');
-        });
+        const clicked = document.querySelector(`[data-chart="${chartName}"][data-type="${type}"]`);
+        if (clicked) clicked.classList.add('active');
 
-        // Recriar todos os gráficos com o novo tipo
         if (this.dashboardData) {
             const chartData = this.generateChartData(this.dashboardData);
-            
-            // Destruir gráficos existentes
-            this.destroyCharts();
-            
-            // Recriar com novo tipo
-            this.createAreaChart(chartData.area);
-            this.createSeguradoraChart(chartData.seguradora);
-            this.createStatusChart(chartData.status);
+            const map = { qtd: 'qtd', area: 'area', status: 'status', taxa: 'taxa' };
+            const key = map[chartName];
+            if (key && chartData[key]) {
+                if (this.charts[key]) {
+                    this.charts[key].destroy();
+                    this.charts[key] = null;
+                }
+                const fn = { qtd: 'createQtdChart', area: 'createAreaChart', status: 'createStatusChart', taxa: 'createTaxaChart' }[key];
+                this[fn](chartData[key]);
+            }
         }
     }
-
     getChartColors(count, isBorder = false) {
         const colors = [
             '#FF6384', // Vermelho

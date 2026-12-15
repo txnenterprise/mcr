@@ -170,9 +170,6 @@
                         <div class="form-floating">
                             <select class="form-select selected2" asp-for="TipoSolo">
                                 <option value="">Selecione...</option>
-                                <option value="1">Tipo 1</option>
-                                <option value="2">Tipo 2</option>
-                                <option value="3">Tipo 3</option>
                             </select>
                             <label asp-for="TipoSolo">Tipo de Solo</label>
                             <span asp-validation-for="TipoSolo" class="text-danger"></span>
@@ -182,12 +179,6 @@
                         <div class="form-floating">
                             <select class="form-select selected2" asp-for="ClassificacaoSolo">
                                 <option value="">Selecione...</option>
-                                <option value="AD1">AD1</option>
-                                <option value="AD2">AD2</option>
-                                <option value="AD3">AD3</option>
-                                <option value="AD4">AD4</option>
-                                <option value="AD5">AD5</option>
-                                <option value="AD6">AD6</option>
                             </select>
                             <label asp-for="ClassificacaoSolo">Classificação do Solo</label>
                             <span asp-validation-for="ClassificacaoSolo" class="text-danger"></span>
@@ -257,6 +248,7 @@
         </div>
         <div class="row">
             <div class="col-sm-12 col-md-12 col-lg-12 mb-3">
+                <div id="container_propostas"></div>
                 <button type="submit" class="btn btn-success rounded-pill">
                     Calcular
                 </button>

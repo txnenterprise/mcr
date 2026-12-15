@@ -73,6 +73,7 @@ namespace MCR.API.Services.Implementations
         {
             entity.Ativo = true;
             entity.Excluido = false;
+            entity.CPF ??= "";
 
             _context.SubvencoesEstaduais.Add(entity);
             var retorno = await _context.SaveChangesAsync();
@@ -86,6 +87,7 @@ namespace MCR.API.Services.Implementations
 
         public async Task<SubvencaoEstadualEntity> AtualizarAsync(SubvencaoEstadualEntity entity)
         {
+            entity.CPF ??= "";
             _context.SubvencoesEstaduais.Update(entity);
             var retorno = await _context.SaveChangesAsync();
             entity.Sucesso = retorno > 0;

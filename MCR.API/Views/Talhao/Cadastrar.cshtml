@@ -25,7 +25,8 @@
         </div>
     </div>
     <br /><br />
-    <form id="formCadastrarTalhao" asp-controller="Talhao" asp-action="Cadastrar" method="post">
+    <form id="formCadastrarTalhao" asp-controller="Talhao" asp-action="Cadastrar" method="post"
+          onsubmit="var a=document.getElementById('Area'); if(a && a.value){ var s=a.value.trim(); if(s.indexOf(',')>=0){ /* já pt-BR */ } else if(s.indexOf('.')>=0){ var p=s.split('.'); if(p.length===2 && p[1].length<=2){ s=p[0]+','+p[1]; } else { s=s.replace(/\./g,''); } } a.value=s; }">
         <div class="card pt-3" style="border-radius: 15px; border-color: #e9ecef">
             <div class="card-body" style="color: var(--color-heading)">
                 <div class="row">
