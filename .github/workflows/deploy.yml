@@ -56,10 +56,8 @@ jobs:
   deploy-cocari:
     needs: build
     runs-on: ubuntu-latest
-    if: >
-      github.event_name == 'push' ||
-      github.event.inputs.target == 'all' ||
-      github.event.inputs.target == 'cocari'
+    # DESATIVADO: VPS antiga (217.216.89.186) perdida — reativar quando nova VPS cocari existir
+    if: false
     steps:
       - name: Deploy to VPS Cocari
         uses: appleboy/ssh-action@v1
