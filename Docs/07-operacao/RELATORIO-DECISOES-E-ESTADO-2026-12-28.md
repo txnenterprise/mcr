@@ -64,3 +64,39 @@ Decisões D-06…D-09 executadas no mesmo dia, na branch `feat/premio-sob-audito
 - **Servidor na branch (D-09):** checkout atualizado via bundle para o HEAD da branch e `git status` limpo; containers não foram recriados por isso. Chave de pull (read-only) gerada no servidor — **pendente apenas o cadastro manual no GitHub** (Settings → Deploy keys), não há `gh` autenticado neste ambiente; depois do cadastro, trocar o `origin` do servidor para SSH e aposentar o bundle.
 - **Gate preparado:** `GATE-SOCIOS.md` consolida as decisões já assumidas e as perguntas restantes (D3/D4/D6–D8/D10–D12, S1–S7) — nenhum envio automático foi feito.
 - **Correções de rota:** dois bugs pegos na homologação antes da produção — compilação Razor da view (`RZ1031`/`CS0103`) e persistência da correção sob `NoTracking` global (`AsTracking()`); ambos corrigidos e revalidados.
+
+## 5. Decisões complementares e motivos
+
+| # | Decisão | Motivo |
+|---|---|---|
+| D-01 | Fase 0 — reconciliar Git servidor × repo | O código deployado vivia só no working tree do servidor (75 arquivos não commitados): risco de perda total, como já ocorrera com o volume em dezembro/2026 |
+| D-02 | Onda 1 completa (snapshot + máscara + regressão) | Sem snapshot decimal imutável a base de cálculo é texto vazio/calculado — indefensável em disputa (R5/R6); a máscara elimina o risco LGPD do clone de homologação |
+| D-03 | D2 = valor **digitado** no aceite | É o "valor do aceite" das cláusulas 1.1/3.3; a origem marcada por linha preserva a reconciliação se o jurídico divergir |
+| D-04/D-05 | Deploy homologação → validar → produção | Nada de migration financeira direto em produção: homologação com dados mascarados espelha prod e prova backfill/testes antes |
+| D-06 | **Sem merge/PR por enquanto** (só branches) | Revisão humana da `main` sem pressa; o código já está protegido em dois remotos (GitHub + servidor) |
+| D-07 | Onda 2 executada (não só protótipo) | O silêncio dos sócios não bloqueia a fundação: layout Anexo II e fórmulas já estavam no contrato; a tela nasce parametrizada e ajustável ao gate |
+| D-08 | Defaults **D1/D5/D9/D13 assumidos** | Destrava o desenvolvimento sem perder a capacidade de reconciliar depois (snapshot + origem + trilha de correção); as perguntas seguem no gate para validação dos sócios |
+| D-09 | Servidor na branch como fonte de verdade | Fonte única versionada; aposenta o sync manual por tar (origem de divergências) |
+| D-10 | **PgBouncer NÃO implantado** | Decisão anterior do usuário ("estudar antes de implantar"): o estudo (RETOMADA §10) concluiu viável em modo `session` (~1 dia), mas as conexões reais hoje são mínimas (1 ativa por banco após restart) e o pool nunca estourou — não há gargalo atual que justifique a mudança; gatilho para reavaliar: aproximação de `max_connections=100` ou decisão S6 dos sócios |
+| D-11 | Correção de performance + restart da produção | Incidente real de ~93s no cadastro (log 17:42:33→17:44:06Z) por query pesada sob heap de 10 GiB; correção medida na homologação (3,1s→0,96s frio) antes de ir a prod |
+| D-12 | 3 usuários da Cocamar criados em produção | Pedido do usuário: Corretor ×2 + Gestor do Canal, todas as PAs (padrão dos consultores de 23/12), senha temporária comum com troca obrigatória no 1º acesso |
+| D-13 | Overflow de `decimal` no dashboard: **monitorar** | 5 bursts nos logs desde 17:33Z, mas a varredura em todas as colunas `numeric` não encontrou valor extremo atual (provável linha de cotação regravada na edição do dia) — sem reprodução, não há fix seguro; reabrir com log de query se voltar |
+| D-14 | Rotação das senhas gravadas em log antigo: **pendente do usuário** | O `LoginController` logava a senha digitada em texto plano (corrigido no código); os logs históricos do container ainda contêm valores — as duas credenciais de produção afetadas devem ser trocadas pelo usuário |
+| D-15 | Chave de pull do servidor gerada; cadastro no GitHub **pendente do usuário** | Não há `gh` autenticado neste ambiente para registrar a deploy key (read-only) via API; a chave pública está no relatório da sessão e o `~/.ssh/config` do servidor já aponta para ela — após o cadastro, trocar o `origin` para SSH encerra o uso de bundle |
+
+## 6. Etapas do plano — status consolidado (28/12/2026)
+
+| Etapa | Escopo | Status |
+|---|---|---|
+| Fase 0 | Reconciliação Git (servidor × repo) | ✅ Concluída (branches publicadas, servidor limpo na branch) |
+| Fase 1 | Snapshot do aceite + backfill + dashboard | ✅ Concluída em produção |
+| Fase 2 | Relatório Gerencial + faturamento | ✅ Tela/API/faturamento em produção — ⏳ pendente apenas a validação formal do layout com o cliente (7.4) e o relógio contratual da assinatura |
+| Fase 3 | Operação/compliance | ⚠️ Parcial: checklist de regressão ✅ · homolog mascarada ✅ · **PgBouncer ❌ adiado (D-10)** · medição SLA 98% ❌ · aviso de manutenção 48h ❌ formalizar · controle de 16h de suporte ❌ · bloqueio por inadimplência ❌ · export de saída + expurgo (logs 5 anos) ❌ · runbook LGPD 48h ❌ |
+| Fase 4 | Conciliação com seguradoras | ⏳ Não iniciada (opcional/comercial por desenho — cláusula 2.3) |
+| Gate sócios | D/S pendentes (D3/D4/D6–D8/D10–D12, S1–S7) | ⏳ Pacote pronto em `GATE-SOCIOS.md`, aguardando envio/resposta |
+| Merge `main` | Branches → main | ⏳ Decisão futura do usuário (D-06) |
+| Pull do servidor | Deploy key read-only no GitHub | ⏳ Chave gerada; cadastro manual pendente (D-15) |
+| Segurança | Rotação de senhas que estiveram em log | ⏳ Pendente do usuário (D-14) |
+| Overflow dashboard | Investigação do `OverflowException` | ⏳ Monitorar (D-13) |
+
+**Conclusão:** as Fases 0–2 (o núcleo que o relatório classificou como crítico) estão concluídas e em produção. O que falta é a Fase 3 operacional/compliance, o retorno formal dos sócios/cliente e três ações humanas rápidas (deploy key, rotação de senhas e envio do gate).
