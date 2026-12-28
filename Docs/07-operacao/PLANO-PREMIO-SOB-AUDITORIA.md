@@ -1,6 +1,6 @@
 # Plano de Ajustes — Prêmio sob Auditoria (Contrato Cocamar)
 
-> **Refito em:** 28/12/2026 · **Status:** plano aguardando aprovação (gate de decisões §3)
+> **Refito em:** 28/12/2026 · **Status:** Onda 1 executada e validada em homologação (28/12/2026) — produção aguardando confirmação (§10); gate de decisões (§3) segue aberto para as Ondas 2–3
 > **Base:** relatório "Prêmio sob Auditoria" (`Premio-sob-Auditoria-MCR.pdf`, 13 págs.) + handoff `RETOMADA-PREMIO-SOB-AUDITORIA.md`
 > **Fonte de verdade:** comportamento/código validado em 28/12/2026 > relatório (21/12) > docs antigos
 > **Substitui:** §8 (Etapas 0–4) e §13 (Próximos passos) do RETOMADA — o restante do RETOMADA (contrato, D1–D13, evidências) permanece válido.
@@ -121,3 +121,16 @@ Importar relatórios das seguradoras + fila de divergências. **Não é obrigaç
 ---
 
 *Apêndice de evidências (validadas em 28/12/2026): `PropostaStatusAceitaEntity.cs:10` (`PremioTotal string`, local = servidor, sem diff pendente) · `DashboardService.cs:245,449,475,505,571` (soma o calculado) · ausência de Relatório Gerencial/Faturamento no código · git: local `main=origin/main cd5b71c` + 23/12 não commitado; servidor `0dc2907` (behind 3) + 75 arquivos modificados. Demais evidências do relatório original: RETOMADA §12.*
+
+---
+
+## 10. Execução da Onda 1 (28/12/2026) — homologação validada
+
+Branch `feat/premio-sob-auditoria-onda1` (a partir de `feat/reconciliacao-pos-migracao`), com workspace limpo em disco saudável; o clone antigo em `E:\Backup` tinha arquivos corrompidos e foi substituído.
+
+- **Snapshot do aceite (cat. A):** `PremioTotalSnapshot`/`PremioSnapshotOrigem`/`SubFederalSnapshot`/`SubEstadualSnapshot` em `PropostaStatusAceitaEntity`; parser pt-BR (`Helpers/PremioTotalParser.cs`: `R$`, milhar `.`, decimal `,`); aceite sem prêmio válido (> 0) é recusado no service; imutabilidade entre re-aceites (valor divergente do já registrado é recusado); dashboard usa snapshot nos status derivados de aceite/apólice/endosso (Evolução Temporal e card global seguem calculados — métricas de pipeline).
+- **Migration** `AddPremioSnapshotAceite` (aditiva) com backfill em SQL: `BACKFILL_DIGITADO` a partir do texto digitado, fallback `BACKFILL_CALCULADO` pela soma de `PropostasProdutos`. Em homologação: **6/6 aceites `BACKFILL_DIGITADO`**, valores conferidos 1:1 com os textos originais.
+- **Mascaramento da homologação (cat. I):** executado com o script versionado `scripts/mascarar-homolog.sql` (guarda `current_database() = 'txn_mcr_homolog'`, dump prévio `txn_mcr_homolog_20261228_pre_onda1.dump`); usuários de teste `@mcr-homo`/`@homolog.local` preservados, demais anonimizados/bloqueados; clientes/beneficiários/segurados com dados sintéticos e imagens anuladas. Verificado: 0 usuários e 0 CPFs reais restantes.
+- **Regressão (cat. L):** checklist em `REGRESSAO-PRE-DEPLOY.md`; dumps da Fase 0 em `.acessos/backups-fase0-20261228` com hashes conferidos.
+- **Deploy homolog:** imagem `mcr-api:local-20261228a`, migration aplicada em janela com `SKIP_MIGRATIONS=false` apenas no homolog (restaurado `true`), `/health` 200. Testes funcionais via formulário real de status (admin de teste): prêmio vazio recusado ✅ · prêmio divergente recusado por imutabilidade ✅ · prêmio igual (`R$ 10.530,00`) aceito gravando snapshot 10530.00 ✅.
+- **Produção:** **não executada** — aguarda confirmação explícita (dumps frescos + mesma imagem/migration + smoke). Merge da branch em `main` também pendente de decisão humana.
