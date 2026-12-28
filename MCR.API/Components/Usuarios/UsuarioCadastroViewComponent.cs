@@ -48,12 +48,8 @@ namespace MCR.API.Components.Usuarios
                 .ToList();
 
             // Consultores visíveis pelo logado (para o vínculo do assistente)
-            var consultores = (await _usuarioService.ObterTodosPaginadoAsync(null, null, 1, 200))
-                .Where(u => u.Success && u.Role == "Consultor")
-                .Select(u => new { u.Id, Text = u.Name ?? u.UserName })
-                .OrderBy(u => u.Text)
-                .ToList();
-            ViewBag.Consultores = new SelectList(consultores, "Id", "Text");
+            var consultores = await _usuarioService.ObterConsultoresParaVinculoAsync();
+            ViewBag.Consultores = new SelectList(consultores.Select(c => new { c.Id, Text = c.Nome }).ToList(), "Id", "Text");
 
             // Logado é consultor? → pré-seleciona ele próprio como vínculo padrão do assistente
             var perfilLogado2 = _httpContextAccessor.HttpContext?.User?

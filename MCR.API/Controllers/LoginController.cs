@@ -46,8 +46,8 @@ namespace MCR.API.Controllers
         public async Task<IActionResult> Authentication(AuthenticationModel model)
         {
             _logger.LogWarning("=== LOGIN POST RECEBIDO ===");
-            _logger.LogWarning("Email: '{Email}' | Password: '{Pass}' | HttpMethod: {Method}", 
-                model?.Email, model?.Password ?? "NULL", HttpContext.Request.Method);
+            _logger.LogWarning("Email: '{Email}' | HttpMethod: {Method}",
+                model?.Email, HttpContext.Request.Method);
             _logger.LogWarning("ContentType: {CT}", HttpContext.Request.ContentType);
             _logger.LogWarning("Form keys: {Keys}", string.Join(", ", HttpContext.Request.Form?.Keys ?? new Microsoft.Extensions.Primitives.StringValues()));
             _logger.LogWarning("===========================");

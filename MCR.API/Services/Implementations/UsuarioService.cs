@@ -90,7 +90,10 @@ namespace MCR.API.Services.Implementations
                 .Include(x => x.UsuarioEstruturaNegocio).ThenInclude(en => en.PontoAtendimento)
                 .Include(x => x.UsuarioCanal).ThenInclude(uc => uc.Canal)
                 .Include(x => x.UsuarioPontoAtendimento).ThenInclude(up => up.PontoAtendimento)
-                .Where(x => todosIds.Contains(x.Id));
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Where(x => todosIds.Contains(x.Id))
+                .OrderBy(x => x.Name);
 
             if (!string.IsNullOrWhiteSpace(nome))
                 userQuery = userQuery.Where(x => x.Name.Contains(nome));
@@ -268,6 +271,33 @@ namespace MCR.API.Services.Implementations
             }
 
             return usersList;
+        }
+
+        public async Task<List<(Guid Id, string Nome)>> ObterConsultoresParaVinculoAsync()
+        {
+            var roleId = await _context.Roles.AsNoTracking().Where(r => r.Name == "Consultor").Select(r => r.Id).FirstOrDefaultAsync();
+            if (roleId == Guid.Empty) return new List<(Guid, string)>();
+
+            var permissoes = await _usuarioEstruturaNegocioService.ObterUsuarioPermissoes();
+
+            var query = _context.Usuarios.AsNoTracking()
+                .Where(u => _context.UserRoles.Any(ur => ur.UserId == u.Id && ur.RoleId == roleId));
+
+            if (permissoes.CorretoraIds != null && permissoes.CorretoraIds.Any())
+                query = query.Where(x => x.UsuarioEstruturaNegocio.Any(p => p.CorretoraId.HasValue && permissoes.CorretoraIds.Contains(p.CorretoraId.Value)));
+
+            if (permissoes.CanalIds != null && permissoes.CanalIds.Any())
+                query = query.Where(x => x.UsuarioEstruturaNegocio.Any(p => p.CanalId.HasValue && permissoes.CanalIds.Contains(p.CanalId.Value)));
+
+            if (permissoes.PontoAtendimentoIds != null && permissoes.PontoAtendimentoIds.Any())
+                query = query.Where(x => x.UsuarioEstruturaNegocio.Any(p => p.PontoAtendimentoId.HasValue && permissoes.PontoAtendimentoIds.Contains(p.PontoAtendimentoId.Value)));
+
+            var consultores = await query
+                .OrderBy(u => u.Name)
+                .Select(u => new { u.Id, Nome = u.Name ?? u.UserName })
+                .ToListAsync();
+
+            return consultores.Select(c => (c.Id, c.Nome ?? string.Empty)).ToList();
         }
 
         public async Task<UsuarioEntity> CadastrarAsync(UsuarioEntity entity, string password, string role)
