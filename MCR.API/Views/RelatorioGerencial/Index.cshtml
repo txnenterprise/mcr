@@ -1,0 +1,164 @@
+@model MCR.API.RelatorioGerencial.Domain.DTO.RelatorioGerencialResponse
+@{
+    ViewData["Title"] = "Relatório Gerencial";
+    var t = Model.Totais;
+}
+<div class="form-box">
+    <h4 class="form-title form-box-title justify-content-center align-items-center">Relatório Gerencial — Prêmio sob Auditoria</h4>
+    <br /><br />
+
+    @if (TempData["Mensagem"] != null)
+    {
+        var sucesso = TempData["Sucesso"] as bool? ?? true;
+        <div class="alert @(sucesso ? "alert-success" : "alert-danger")" role="alert">@TempData["Mensagem"]</div>
+    }
+
+    @if (t.QtdSemValor > 0)
+    {
+        <div class="alert alert-warning" role="alert">Atenção: @t.QtdSemValor aceite(s) sem prêmio (snapshot nem cálculo). Verifique antes de faturar.</div>
+    }
+
+    <form method="get" asp-action="Index" class="row g-2 mb-3">
+        <div class="col-md-2">
+            <label class="form-label">Ano</label>
+            <select name="ano" class="form-select">
+                @for (var a = Model.Ano - 2; a <= Model.Ano + 2; a++)
+                {
+                    <option value="@a" @(a == Model.Ano ? "selected" : null)>@a</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Trimestre</label>
+            <select name="trimestre" class="form-select">
+                @for (var tr = 1; tr <= 4; tr++)
+                {
+                    <option value="@tr" @(tr == Model.Trimestre ? "selected" : null)>@trº trimestre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+            <button type="submit" class="btn btn-primary">Consultar</button>
+        </div>
+    </form>
+
+    <table class="table table-bordered" style="width:100%">
+        <tbody>
+            <tr><th style="width:40%">Base do trimestre</th><td>@t.BaseTrimestre.ToString("C2")</td></tr>
+            <tr><th>Base acumulada no ano (até o trimestre)</th><td>@t.BaseAcumuladaAno.ToString("C2")</td></tr>
+            <tr><th>Franquia proporcional (R$ 5.000.000)</th><td>@t.FranquiaProporcional.ToString("C2")</td></tr>
+            <tr><th>Excedente acumulado</th><td>@t.ExcedenteAcumulado.ToString("C2")</td></tr>
+            <tr><th>Remuneração acumulada devida (0,30%)</th><td>@t.RemuneracaoAcumulada.ToString("C2")</td></tr>
+            <tr><th>Já faturado no ano (trimestres anteriores)</th><td>@t.JaFaturadoAnterior.ToString("C2")</td></tr>
+            <tr><th>Remuneração do trimestre</th><td><strong>@t.RemuneracaoTrimestre.ToString("C2")</strong></td></tr>
+        </tbody>
+    </table>
+
+    <h5 class="mt-4">Aceites no período (@t.QtdAceitesTrimestre)</h5>
+    @if (Model.Itens.Any())
+    {
+        <div style="overflow-x:auto;">
+            <table class="table table-striped table-bordered" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Nº Proposta</th>
+                        <th>PA</th>
+                        <th>Usuário</th>
+                        <th>Seguradora</th>
+                        <th>Cultura</th>
+                        <th>Safra</th>
+                        <th>Prêmio Aceite</th>
+                        <th>Origem</th>
+                        <th>Sub. Federal</th>
+                        <th>Sub. Estadual</th>
+                        <th>Data Cotação</th>
+                        <th>Status Atual</th>
+                        <th>Data Aceite</th>
+                        <th style="min-width:280px">Correção (D5)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.Itens)
+                    {
+                        <tr>
+                            <td>@item.NumeroProposta</td>
+                            <td>@item.PontoAtendimento</td>
+                            <td>@item.UsuarioAceite</td>
+                            <td>@item.Seguradora</td>
+                            <td>@item.Cultura</td>
+                            <td>@item.Safra</td>
+                            <td>@item.PremioTotalAceite.ToString("C2")</td>
+                            <td>@item.OrigemBase</td>
+                            <td>@(item.SubFederalSnapshot.HasValue ? item.SubFederalSnapshot.Value.ToString("C2") : "-")</td>
+                            <td>@(item.SubEstadualSnapshot.HasValue ? item.SubEstadualSnapshot.Value.ToString("C2") : "-")</td>
+                            <td>@(item.DataCotacao.HasValue ? item.DataCotacao.Value.ToString("dd/MM/yyyy") : "-")</td>
+                            <td>@item.StatusAtual</td>
+                            <td>@item.DataAceite.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                <form asp-action="CorrigirPremio" method="post" class="d-flex gap-1">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="aceiteStatusId" value="@item.AceiteStatusId" />
+                                    <input type="hidden" name="ano" value="@Model.Ano" />
+                                    <input type="hidden" name="trimestre" value="@Model.Trimestre" />
+                                    <input name="novoPremioTotal" class="form-control form-control-sm" placeholder="Novo prêmio" required />
+                                    <input name="justificativa" class="form-control form-control-sm" placeholder="Justificativa" required />
+                                    <button type="submit" class="btn btn-warning btn-sm">Corrigir</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info" role="alert">Nenhum aceite neste trimestre.</div>
+    }
+
+    <h5 class="mt-4">Faturamento @Model.Ano</h5>
+    @if (Model.Faturamentos.Any())
+    {
+        <table class="table table-striped table-bordered" style="width:100%">
+            <thead>
+                <tr><th>Trimestre</th><th>Valor faturado</th><th>Observação</th><th>Usuário</th><th>Data</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var f in Model.Faturamentos)
+                {
+                    <tr>
+                        <td>@f.Trimestreº</td>
+                        <td>@f.ValorFaturado.ToString("C2")</td>
+                        <td>@f.Observacao</td>
+                        <td>@f.Usuario</td>
+                        <td>@f.DataRegistro.ToString("dd/MM/yyyy")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    <form asp-action="RegistrarFaturamento" method="post" class="row g-2 mt-2">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="ano" value="@Model.Ano" />
+        <div class="col-md-2">
+            <label class="form-label">Trimestre</label>
+            <select name="trimestre" class="form-select">
+                @for (var tr = 1; tr <= 4; tr++)
+                {
+                    <option value="@tr" @(tr == Model.Trimestre ? "selected" : null)>@trº trimestre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Valor faturado</label>
+            <input name="valorFaturado" class="form-control" placeholder="R$ 0,00" required />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Observação</label>
+            <input name="observacao" class="form-control" />
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+            <button type="submit" class="btn btn-primary">Registrar faturamento</button>
+        </div>
+    </form>
+</div>

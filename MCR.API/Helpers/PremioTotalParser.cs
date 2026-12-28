@@ -7,6 +7,7 @@ public static class PremioSnapshotOrigem
     public const string Digitado = "DIGITADO";
     public const string BackfillDigitado = "BACKFILL_DIGITADO";
     public const string BackfillCalculado = "BACKFILL_CALCULADO";
+    public const string Corrigido = "CORRIGIDO";
 }
 
 public static class PremioTotalParser

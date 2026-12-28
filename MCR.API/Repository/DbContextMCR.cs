@@ -94,6 +94,8 @@ namespace MCR.API.Repository
         public DbSet<PropostaStatusJustificativaEntity> PropostaStatusJustificativa { get; set; }
         public DbSet<PropostaStatusPendenciaEntity> PropostaStatusPendencia { get; set; }
         public DbSet<PropostaStatusAceitaEntity> PropostaStatusAceita { get; set; }
+        public DbSet<RelatorioGerencialFaturamentoEntity> RelatorioGerencialFaturamentos { get; set; }
+        public DbSet<PropostaAceiteCorrecaoEntity> PropostaAceiteCorrecoes { get; set; }
         public DbSet<PropostaStatusApoliceEmitidaEntity> PropostaStatusApoliceEmitida { get; set; }
         public DbSet<PropostaStatusEndossoSolicitacaoEntity> PropostaStatusEndossoSolicitacao { get; set; }
         public DbSet<PropostaStatusEndossoPendenciaEntity> PropostaStatusEndossoPendencia { get; set; }

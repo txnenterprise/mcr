@@ -2344,6 +2344,41 @@ namespace MCR.API.Migrations
                     b.ToTable("ProdutosTaxas");
                 });
 
+            modelBuilder.Entity("MCR.API.Entities.PropostaAceiteCorrecaoEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AceiteStatusId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DataCorrecao")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Justificativa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("PropostaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("ValorAnterior")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("ValorNovo")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.ToTable("PropostaAceiteCorrecoes");
+                });
+
             modelBuilder.Entity("MCR.API.Entities.PropostasBeneficiariosEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3183,6 +3218,37 @@ namespace MCR.API.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Propriedades");
+                });
+
+            modelBuilder.Entity("MCR.API.Entities.RelatorioGerencialFaturamentoEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Ano")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("DataRegistro")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Observacao")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Trimestre")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ValorFaturado")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.ToTable("RelatorioGerencialFaturamentos");
                 });
 
             modelBuilder.Entity("MCR.API.Entities.SafraEntity", b =>
@@ -4754,6 +4820,15 @@ namespace MCR.API.Migrations
                     b.Navigation("Produto");
                 });
 
+            modelBuilder.Entity("MCR.API.Entities.PropostaAceiteCorrecaoEntity", b =>
+                {
+                    b.HasOne("MCR.API.Entities.UsuarioEntity", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId");
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("MCR.API.Entities.PropostasBeneficiariosEntity", b =>
                 {
                     b.HasOne("MCR.API.Entities.BeneficiarioEntity", "Beneficiario")
@@ -5143,6 +5218,15 @@ namespace MCR.API.Migrations
                     b.Navigation("Proposta");
 
                     b.Navigation("PropostasSegurados");
+                });
+
+            modelBuilder.Entity("MCR.API.Entities.RelatorioGerencialFaturamentoEntity", b =>
+                {
+                    b.HasOne("MCR.API.Entities.UsuarioEntity", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("MCR.API.Entities.UsuarioCanalEntity", b =>

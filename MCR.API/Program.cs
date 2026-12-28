@@ -182,6 +182,7 @@ builder.Services.AddScoped<IUsuarioService, UsuarioService>();
 builder.Services.AddScoped<IUsuarioEstruturaNegocioService, UsuarioEstruturaNegocioService>();
 builder.Services.AddScoped<IEstruturaNegocioService, EstruturaNegocioService>();
 builder.Services.AddScoped<IMonitoramentoService, MonitoramentoService>();
+builder.Services.AddScoped<IRelatorioGerencialService, RelatorioGerencialService>();
 builder.Services.AddHttpClient<ISatelliteProvider, CbersStacProvider>();
 builder.Services.AddHttpClient<IRasterReader, ImageSharpRasterReader>();
 builder.Services.AddScoped<INdviCalculator, NdviCalculator>();
