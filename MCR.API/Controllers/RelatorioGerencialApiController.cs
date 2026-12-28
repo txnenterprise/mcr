@@ -8,7 +8,7 @@ namespace MCR.API.Controllers;
 
 [ApiController]
 [Route("api/relatoriogerencial")]
-[Authorize(Roles = "Administrador, Corretor")]
+[Authorize(Roles = "Administrador, Gestor do Canal")]
 public class RelatorioGerencialApiController : ControllerBase
 {
     private readonly IRelatorioGerencialService _service;

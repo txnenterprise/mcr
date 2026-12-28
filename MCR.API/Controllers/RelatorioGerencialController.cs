@@ -5,7 +5,7 @@ using MCR.API.Services.Interfaces;
 
 namespace MCR.API.Controllers;
 
-[Authorize(Roles = "Administrador, Corretor")]
+[Authorize(Roles = "Administrador, Gestor do Canal")]
 public class RelatorioGerencialController : Controller
 {
     private readonly IRelatorioGerencialService _service;
