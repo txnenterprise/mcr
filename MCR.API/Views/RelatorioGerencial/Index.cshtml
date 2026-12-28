@@ -42,11 +42,11 @@
                 {
                     if (tr == Model.Trimestre)
                     {
-                        <option value="@tr" selected>@trº trimestre</option>
+                        <option value="@tr" selected>@(tr)º trimestre</option>
                     }
                     else
                     {
-                        <option value="@tr">@trº trimestre</option>
+                        <option value="@tr">@(tr)º trimestre</option>
                     }
                 }
             </select>
@@ -141,7 +141,7 @@
                 @foreach (var f in Model.Faturamentos)
                 {
                     <tr>
-                        <td>@f.Trimestreº</td>
+                        <td>@(f.Trimestre)º</td>
                         <td>@f.ValorFaturado.ToString("C2")</td>
                         <td>@f.Observacao</td>
                         <td>@f.Usuario</td>
@@ -161,11 +161,11 @@
                 {
                     if (tr == Model.Trimestre)
                     {
-                        <option value="@tr" selected>@trº trimestre</option>
+                        <option value="@tr" selected>@(tr)º trimestre</option>
                     }
                     else
                     {
-                        <option value="@tr">@trº trimestre</option>
+                        <option value="@tr">@(tr)º trimestre</option>
                     }
                 }
             </select>
