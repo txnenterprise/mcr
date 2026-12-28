@@ -54,3 +54,13 @@
 3. **Endpoint de correção do snapshot com trilha** (D5) — regra assumida; implementação futura (evento com valor anterior/novo, usuário e justificativa; congela pós-faturamento).
 4. **Merge das branches na `main`** — aguarda decisão/revisão humana (D-06); quando ocorrer, atualizar o checkout do servidor a partir do novo estado (hoje as branches são a fonte; acesso de pull do servidor ao GitHub ainda não está configurado — o checkout atual foi feito via bundle).
 5. **Backlog técnico separado** (`PLANO-CORRECOES.md`): Data Protection Keys, Google Maps `v=3.64` vencido, testes automatizados, PgBouncer (aguarda aprovação do estudo de viabilidade).
+
+## 4. Execução das decisões (28/12/2026 — continuação)
+
+Decisões D-06…D-09 executadas no mesmo dia, na branch `feat/premio-sob-auditoria-onda1` (sem merge — D-06):
+
+- **Onda 2 completa (D-07):** página `/RelatorioGerencial` + API `api/relatoriogerencial` (Administrador/Corretor) com detalhe Anexo II, totalizadores (franquia proporcional/excedente/0,30% deduzindo já faturado), registro de faturamento por trimestre e **correção do snapshot com trilha** (D5: evento com valor anterior/novo + justificativa; bloqueada quando o trimestre da competência já foi faturado). Migration `AddRelatorioGerencialFaturamentoECorrecoes`.
+- **Deploys:** homologação (imagem `local-20261228d`, suíte funcional 11/11 aprovada — página, API, faturamento, correção e bloqueio pós-faturamento) e **produção** (mesma imagem, dump pré-deploy com hash conferido, migration aplicada, tabelas de faturamento/correções vazias, snapshots intactos 4/4, `/health`=200).
+- **Servidor na branch (D-09):** checkout atualizado via bundle para o HEAD da branch e `git status` limpo; containers não foram recriados por isso. Chave de pull (read-only) gerada no servidor — **pendente apenas o cadastro manual no GitHub** (Settings → Deploy keys), não há `gh` autenticado neste ambiente; depois do cadastro, trocar o `origin` do servidor para SSH e aposentar o bundle.
+- **Gate preparado:** `GATE-SOCIOS.md` consolida as decisões já assumidas e as perguntas restantes (D3/D4/D6–D8/D10–D12, S1–S7) — nenhum envio automático foi feito.
+- **Correções de rota:** dois bugs pegos na homologação antes da produção — compilação Razor da view (`RZ1031`/`CS0103`) e persistência da correção sob `NoTracking` global (`AsTracking()`); ambos corrigidos e revalidados.
