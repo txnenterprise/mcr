@@ -33,7 +33,7 @@ namespace MCR.API.Controllers
                     canais = canais.Where(c => meusCanais.Contains(c.Id)).ToList();
             }
 
-            ViewBag.Canais = new SelectList(canais.Select(c => new { c.Id, Text = c.RazaoSocial ?? c.NomeFantasia }), "Id", "Text");
+            ViewBag.Canais = new SelectList(canais.Select(c => new { c.Id, c.RazaoSocial }), "Id", "RazaoSocial");
         }
 
         [HttpGet]
