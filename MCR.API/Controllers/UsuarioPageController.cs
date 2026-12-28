@@ -32,28 +32,31 @@ namespace MCR.API.Controllers
             var perfilLogado = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
             var perfisPermitidos = ObterPerfisPermitidos(perfilLogado);
 
-            var retorno = (await _usuarioService.ObterTodosPaginadoAsync(pesquisaNome, pesquisaEmail, page, pageSize)).ToList();
-            retorno = retorno.Where(u => perfisPermitidos.Contains(u.Role)).ToList();
-
             // Consultor: vê APENAS os assistentes que ele próprio criou (vínculo criador → assistente)
+            Guid? criadorId = null;
             if (perfilLogado == "Consultor")
             {
                 var meuIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                 if (Guid.TryParse(meuIdClaim, out var meuId))
-                {
-                    var criadosPorMim = retorno
-                        .Where(u => u.Role == "Assistente"
-                                    && u.UsuarioEstruturaNegocio != null
-                                    && u.UsuarioEstruturaNegocio.Any(e => e.UsuarioCriadorId == meuId))
-                        .Select(u => u.Id)
-                        .ToHashSet();
-                    retorno = retorno.Where(u => criadosPorMim.Contains(u.Id)).ToList();
-                }
+                    criadorId = meuId;
                 else
-                {
-                    retorno = new List<UsuarioEntity>();
-                }
+                    perfisPermitidos = new List<string>();
             }
+
+            if (page < 1) page = 1;
+            if (!new[] { 10, 20, 50, 100 }.Contains(pageSize)) pageSize = 10;
+
+            var retorno = (await _usuarioService.ObterUsuariosGridPaginadoAsync(pesquisaNome, pesquisaEmail, perfisPermitidos, criadorId, page, pageSize)).ToList();
+
+            // Página além do fim (ex.: após excluir o último item): volta até encontrar itens
+            while (retorno.Count == 0 && page > 1)
+            {
+                page--;
+                retorno = (await _usuarioService.ObterUsuariosGridPaginadoAsync(pesquisaNome, pesquisaEmail, perfisPermitidos, criadorId, page, pageSize)).ToList();
+            }
+
+            var totalRegistros = retorno.FirstOrDefault()?.TotalItems ?? 0;
+            var totalPaginas = retorno.FirstOrDefault()?.TotalPages ?? 0;
 
             var lista = retorno.Select(u =>
             {
@@ -81,7 +84,11 @@ namespace MCR.API.Controllers
             {
                 ListaUsuarios = lista,
                 PesquisaNome = pesquisaNome,
-                PaginaAtual = page
+                PesquisaEmail = pesquisaEmail,
+                PaginaAtual = page,
+                TotalPaginas = totalPaginas,
+                TotalRegistros = totalRegistros,
+                PageSize = pageSize
             };
 
             return View("~/Views/Usuario/Index.cshtml", model);
@@ -347,6 +354,9 @@ namespace MCR.API.Controllers
 
             if (!result.Succeeded)
                 return Json(new { success = false, message = result.Errors.FirstOrDefault()?.Description ?? "Erro ao alterar a senha." });
+
+            user.MustChangePassword = false;
+            await _userManager.UpdateAsync(user);
 
             return Json(new { success = true, message = "Senha alterada com sucesso!" });
         }

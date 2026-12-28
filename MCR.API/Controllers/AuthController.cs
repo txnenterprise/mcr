@@ -48,8 +48,39 @@ namespace MCR.API.Controllers
             if (!result.Succeeded)
                 return Unauthorized(ApiResponse<object>.Fail("Email ou senha inválidos."));
 
+            if (user.MustChangePassword)
+                return StatusCode(403, ApiResponse<object>.Fail("Troca de senha obrigatória no primeiro acesso.", new List<string> { "MUST_CHANGE_PASSWORD" }));
+
             var token = await GerarTokenAsync(user);
             return Ok(ApiResponse<LoginResponse>.Ok(token));
+        }
+
+        [HttpPost("first-access-change-password")]
+        [AllowAnonymous]
+        public async Task<IActionResult> FirstAccessChangePassword([FromBody] FirstAccessChangePasswordRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Email) ||
+                string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword))
+                return BadRequest(ApiResponse<object>.Fail("Email, senha atual e nova senha são obrigatórios."));
+
+            if (request.NewPassword != request.ConfirmNewPassword)
+                return BadRequest(ApiResponse<object>.Fail("A nova senha e a confirmação não conferem."));
+
+            var user = await _userManager.FindByEmailAsync(request.Email);
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.Fail("Email ou senha atual inválidos."));
+
+            if (!await _userManager.CheckPasswordAsync(user, request.CurrentPassword))
+                return Unauthorized(ApiResponse<object>.Fail("Email ou senha atual inválidos."));
+
+            var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+            if (!result.Succeeded)
+                return BadRequest(ApiResponse<object>.Fail(result.Errors.FirstOrDefault()?.Description ?? "Erro ao alterar a senha."));
+
+            user.MustChangePassword = false;
+            await _userManager.UpdateAsync(user);
+
+            return Ok(ApiResponse<object>.Ok(null, "Senha alterada. Faça login novamente."));
         }
 
         [HttpPost("logout")]

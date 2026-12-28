@@ -31,8 +31,11 @@ namespace MCR.API.Models.ViewModels
         public string Mensagem { get; set; }
         public List<UsuarioListItem> ListaUsuarios { get; set; } = new();
         public string PesquisaNome { get; set; }
+        public string PesquisaEmail { get; set; }
         public int PaginaAtual { get; set; }
         public int TotalPaginas { get; set; }
+        public int TotalRegistros { get; set; }
+        public int PageSize { get; set; }
         public bool UtilizaOAuth { get; set; }
         public string Password { get; set; }
         public string ConfirmPassword { get; set; }

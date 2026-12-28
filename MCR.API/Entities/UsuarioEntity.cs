@@ -11,6 +11,9 @@ namespace MCR.API.Entities
         public string LoginProvider { get; set; }
         public string Document { get; set; }
 
+        /// <summary>Primeiro acesso: força a troca de senha (confirmando a atual) antes de liberar o sistema.</summary>
+        public bool MustChangePassword { get; set; }
+
 
 
 
@@ -24,6 +27,10 @@ namespace MCR.API.Entities
         public string Message { get; set; }
         [NotMapped]
         public bool Success { get; set; }
+        [NotMapped]
+        public int TotalItems { get; set; }
+        [NotMapped]
+        public int TotalPages { get; set; }
 
         public virtual ICollection<CotacoesAgricolaEntity> CotacoesAgricola { get; set; } = new List<CotacoesAgricolaEntity>();
 

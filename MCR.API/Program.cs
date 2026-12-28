@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MCR.API.Entities;
+using MCR.API.Filters;
 using MCR.API.Middleware;
 using MCR.API.Repository;
 using MCR.API.Services;
@@ -94,7 +95,10 @@ builder.Services.AddAuthorization();
 builder.Services.AddHttpContextAccessor();
 
 // Controllers + Views + JSON (runtime compilation)
-builder.Services.AddControllersWithViews()
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.Add<MustChangePasswordFilter>();
+})
     .AddRazorRuntimeCompilation()
     .AddJsonOptions(options =>
     {

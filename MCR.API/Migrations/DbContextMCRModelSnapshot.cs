@@ -237,7 +237,6 @@ namespace MCR.API.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("FaixaRenda")
-                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<string>("ImagemCPF")
@@ -3509,6 +3508,9 @@ namespace MCR.API.Migrations
                     b.Property<string>("LoginProvider")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Name")
                         .IsRequired()

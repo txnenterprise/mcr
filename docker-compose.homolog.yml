@@ -1,0 +1,49 @@
+services:
+  postgres-homolog:
+    image: postgres:15
+    container_name: mcr-postgres-homolog
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: txn_mcr_homolog
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD_HOMOLOG}
+    volumes:
+      - postgres_homolog_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d txn_mcr_homolog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mcr-cocamar_mcr-network
+
+  mcr-api-homolog:
+    image: ${MCR_IMAGE_HOMOLOG:-mcr-api:local-20261215}
+    container_name: mcr-api-homolog
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:80
+      ConnectionStrings__TXNEnterpriseInsuranceQuoteContext: Host=mcr-postgres-homolog;Port=5432;Database=txn_mcr_homolog;Username=postgres;Password=${DB_PASSWORD_HOMOLOG}
+      JwtSettings__Secret: ${JWT_SECRET_HOMOLOG}
+      SKIP_MIGRATIONS: "true"
+      VIRTUAL_HOST: mcr-homologacao.txnenterprise.com.br
+      VIRTUAL_PORT: "80"
+      LETSENCRYPT_HOST: mcr-homologacao.txnenterprise.com.br
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL}
+    depends_on:
+      postgres-homolog:
+        condition: service_healthy
+    volumes:
+      - ./data/dataprotection-keys-homolog:/root/.aspnet/DataProtection-Keys
+    expose:
+      - "80"
+    networks:
+      - mcr-cocamar_mcr-network
+
+volumes:
+  postgres_homolog_data:
+
+networks:
+  mcr-cocamar_mcr-network:
+    external: true

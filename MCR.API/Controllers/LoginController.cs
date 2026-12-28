@@ -28,10 +28,15 @@ namespace MCR.API.Controllers
         }
 
         [HttpGet]
-        public IActionResult Authentication(string returnUrl = null)
+        public async Task<IActionResult> Authentication(string returnUrl = null)
         {
             if (User.Identity.IsAuthenticated)
+            {
+                var atual = await _userManager.GetUserAsync(User);
+                if (atual != null && atual.MustChangePassword)
+                    return RedirectToAction("Index", "PrimeiroAcesso");
                 return RedirectToAction("Index", "Dashboard");
+            }
 
             return View(new AuthenticationModel { ReturnUrl = returnUrl });
         }
@@ -68,6 +73,8 @@ namespace MCR.API.Controllers
             if (result.Succeeded)
             {
                 _logger.LogInformation("Login successful: {Email}", model.Email);
+                if (user.MustChangePassword)
+                    return RedirectToAction("Index", "PrimeiroAcesso");
                 if (!string.IsNullOrEmpty(model.ReturnUrl))
                     return Redirect(model.ReturnUrl);
                 return RedirectToAction("Index", "Dashboard");
@@ -128,7 +135,11 @@ namespace MCR.API.Controllers
 
             var result = await _userManager.ResetPasswordAsync(user, model.Token, model.Password);
             if (result.Succeeded)
+            {
+                user.MustChangePassword = false;
+                await _userManager.UpdateAsync(user);
                 return RedirectToAction("ResetPasswordConfirmation");
+            }
 
             foreach (var error in result.Errors)
                 ModelState.AddModelError("", error.Description);

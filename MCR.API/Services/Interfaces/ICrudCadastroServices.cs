@@ -95,6 +95,7 @@ namespace MCR.API.Services.Interfaces
     {
         Task<UsuarioEntity> ObterPorIdAsync(Guid id);
         Task<IEnumerable<UsuarioEntity>> ObterTodosPaginadoAsync(string nome = null, string email = null, int page = 1, int pageSize = 20);
+        Task<IEnumerable<UsuarioEntity>> ObterUsuariosGridPaginadoAsync(string nome = null, string email = null, ICollection<string> perfisPermitidos = null, Guid? criadorId = null, int page = 1, int pageSize = 10);
         Task<UsuarioEntity> CadastrarAsync(UsuarioEntity entity, string password, string role);
         Task<UsuarioEntity> AtualizarAsync(UsuarioEntity entity);
         Task<bool> BloquearAsync(string userId);

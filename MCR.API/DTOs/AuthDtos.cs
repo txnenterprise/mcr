@@ -36,6 +36,14 @@ namespace MCR.API.DTOs
         public string ConfirmNewPassword { get; set; }
     }
 
+    public class FirstAccessChangePasswordRequest
+    {
+        public string Email { get; set; }
+        public string CurrentPassword { get; set; }
+        public string NewPassword { get; set; }
+        public string ConfirmNewPassword { get; set; }
+    }
+
     public class RefreshTokenRequest
     {
         public string Token { get; set; }

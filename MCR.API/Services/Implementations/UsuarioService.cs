@@ -115,6 +115,161 @@ namespace MCR.API.Services.Implementations
             return usersList;
         }
 
+        /// <summary>
+        /// Listagem do grid /Usuario: paginação real no banco (filtro de perfil e de criador
+        /// aplicados ANTES do Skip/Take), ordenação estável por nome e apenas UMA linha de
+        /// estrutura por usuário para exibição (sem Include das coleções inteiras).
+        /// </summary>
+        public async Task<IEnumerable<UsuarioEntity>> ObterUsuariosGridPaginadoAsync(string nome = null, string email = null, ICollection<string> perfisPermitidos = null, Guid? criadorId = null, int page = 1, int pageSize = 10)
+        {
+            if (page < 1) page = 1;
+            if (pageSize < 1) pageSize = 10;
+
+            var permissoes = await _usuarioEstruturaNegocioService.ObterUsuarioPermissoes();
+
+            var idsQuery = _context.Usuarios.AsNoTracking().AsQueryable();
+            if (permissoes.CorretoraIds != null && permissoes.CorretoraIds.Any())
+                idsQuery = idsQuery.Where(x => x.UsuarioEstruturaNegocio.Any(p => p.CorretoraId.HasValue && permissoes.CorretoraIds.Contains(p.CorretoraId.Value)));
+            if (permissoes.CanalIds != null && permissoes.CanalIds.Any())
+                idsQuery = idsQuery.Where(x => x.UsuarioEstruturaNegocio.Any(p => p.CanalId.HasValue && permissoes.CanalIds.Contains(p.CanalId.Value)));
+            if (permissoes.PontoAtendimentoIds != null && permissoes.PontoAtendimentoIds.Any())
+                idsQuery = idsQuery.Where(x => x.UsuarioEstruturaNegocio.Any(p => p.PontoAtendimentoId.HasValue && permissoes.PontoAtendimentoIds.Contains(p.PontoAtendimentoId.Value)));
+
+            var todosIds = await idsQuery.Select(x => x.Id).Distinct().ToListAsync();
+
+            var roleAdminId = await _context.Roles.AsNoTracking().Where(r => r.Name == "Administrador").Select(r => r.Id).FirstOrDefaultAsync();
+            if (roleAdminId != Guid.Empty)
+            {
+                var idsAdmin = await _context.UserRoles.AsNoTracking().Where(ur => ur.RoleId == roleAdminId).Select(ur => ur.UserId).ToListAsync();
+                todosIds = todosIds.Union(idsAdmin).Distinct().ToList();
+            }
+
+            if (_httpContextAccessor.IsConsultor())
+            {
+                var roleCorretorId = await _context.Roles.AsNoTracking().Where(r => r.Name == "Corretor").Select(r => r.Id).FirstOrDefaultAsync();
+                var roleAssistenteId = await _context.Roles.AsNoTracking().Where(r => r.Name == "Assistente").Select(r => r.Id).FirstOrDefaultAsync();
+                if (roleCorretorId != Guid.Empty)
+                    todosIds = todosIds.Union(await _context.UserRoles.AsNoTracking().Where(ur => ur.RoleId == roleCorretorId).Select(ur => ur.UserId).ToListAsync()).Distinct().ToList();
+                if (roleAssistenteId != Guid.Empty)
+                    todosIds = todosIds.Union(await _context.UserRoles.AsNoTracking().Where(ur => ur.RoleId == roleAssistenteId).Select(ur => ur.UserId).ToListAsync()).Distinct().ToList();
+            }
+
+            if (perfisPermitidos != null)
+            {
+                if (perfisPermitidos.Count == 0)
+                    return new List<UsuarioEntity>();
+
+                var roleIds = await _context.Roles.AsNoTracking()
+                    .Where(r => perfisPermitidos.Contains(r.Name))
+                    .Select(r => r.Id).ToListAsync();
+                var idsPorPerfil = await _context.UserRoles.AsNoTracking()
+                    .Where(ur => roleIds.Contains(ur.RoleId))
+                    .Select(ur => ur.UserId).Distinct().ToListAsync();
+                todosIds = todosIds.Intersect(idsPorPerfil).ToList();
+            }
+
+            var query = _context.Usuarios.AsNoTracking().Where(x => todosIds.Contains(x.Id));
+
+            if (!string.IsNullOrWhiteSpace(nome))
+                query = query.Where(x => x.Name.Contains(nome));
+
+            if (!string.IsNullOrWhiteSpace(email))
+                query = query.Where(x => x.Email.Contains(email));
+
+            if (criadorId.HasValue)
+            {
+                var criador = criadorId.Value;
+                query = query.Where(x => x.UsuarioEstruturaNegocio.Any(e => e.UsuarioCriadorId == criador));
+            }
+
+            var totalItens = await query.CountAsync();
+            var totalPaginas = (int)Math.Ceiling(totalItens / (double)pageSize);
+
+            var usersList = await query
+                .OrderBy(x => x.Name)
+                .Select(x => new UsuarioEntity
+                {
+                    Id = x.Id,
+                    Name = x.Name,
+                    UserName = x.UserName,
+                    Email = x.Email,
+                    PhoneNumber = x.PhoneNumber,
+                    Document = x.Document,
+                    EmailConfirmed = x.EmailConfirmed,
+                    PhoneNumberConfirmed = x.PhoneNumberConfirmed,
+                    TwoFactorEnabled = x.TwoFactorEnabled,
+                    LockoutEnabled = x.LockoutEnabled,
+                    LockoutEnd = x.LockoutEnd,
+                    AccessFailedCount = x.AccessFailedCount,
+                    MustChangePassword = x.MustChangePassword
+                })
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            if (usersList.Count == 0)
+                return usersList;
+
+            var pageIds = usersList.Select(u => u.Id).ToList();
+
+            // Roles em uma única consulta (sem N+1)
+            var rolePairs = await _context.UserRoles.AsNoTracking()
+                .Where(ur => pageIds.Contains(ur.UserId))
+                .Join(_context.Roles.AsNoTracking(), ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+                .ToListAsync();
+            var rolePorUsuario = rolePairs.GroupBy(p => p.UserId).ToDictionary(g => g.Key, g => g.First().Name);
+
+            // UMA linha de estrutura por usuário (para Corretora/Canal/PA do grid)
+            var estruturas = await _context.UsuarioEstruturaNegocio.AsNoTracking()
+                .Where(e => pageIds.Contains(e.UsuarioId) && e.Ativo && !e.Excluido)
+                .Select(e => new
+                {
+                    e.UsuarioId,
+                    CorretoraNome = e.Corretora != null ? e.Corretora.NomeFantasia : null,
+                    CanalNome = e.Canal != null ? (e.Canal.RazaoSocial ?? e.Canal.NomeFantasia) : null,
+                    e.PontoAtendimentoId,
+                    PaNome = e.PontoAtendimento != null ? e.PontoAtendimento.NomeFantasia : null
+                })
+                .ToListAsync();
+
+            foreach (var user in usersList)
+            {
+                user.Role = rolePorUsuario.TryGetValue(user.Id, out var roleNome) ? roleNome : string.Empty;
+                user.Success = true;
+                user.Message = "Sucesso";
+                user.TotalItems = totalItens;
+                user.TotalPages = totalPaginas;
+
+                var linhas = estruturas.Where(e => e.UsuarioId == user.Id).ToList();
+                var paIds = linhas.Where(e => e.PontoAtendimentoId.HasValue).Select(e => e.PontoAtendimentoId!.Value).Distinct().ToList();
+                var paDisplay = paIds.Count == 0
+                    ? string.Empty
+                    : paIds.Count == 1
+                        ? (linhas.FirstOrDefault(e => e.PontoAtendimentoId == paIds[0])?.PaNome ?? string.Empty)
+                        : $"Múltiplos ({paIds.Count})";
+
+                user.UsuarioEstruturaNegocio = new List<UsuarioEstruturaNegocioEntity>
+                {
+                    new UsuarioEstruturaNegocioEntity
+                    {
+                        UsuarioId = user.Id,
+                        UsuarioCriadorId = user.Id,
+                        Corretora = linhas.FirstOrDefault(e => e.CorretoraNome != null)?.CorretoraNome != null
+                            ? new CorretoraEntity { NomeFantasia = linhas.First(e => e.CorretoraNome != null).CorretoraNome }
+                            : null,
+                        Canal = linhas.FirstOrDefault(e => e.CanalNome != null)?.CanalNome != null
+                            ? new CanalEntity { RazaoSocial = linhas.First(e => e.CanalNome != null).CanalNome }
+                            : null,
+                        PontoAtendimento = string.IsNullOrEmpty(paDisplay)
+                            ? null
+                            : new PontoAtendimentoEntity { NomeFantasia = paDisplay }
+                    }
+                };
+            }
+
+            return usersList;
+        }
+
         public async Task<UsuarioEntity> CadastrarAsync(UsuarioEntity entity, string password, string role)
         {
             entity.Password = password;
@@ -323,6 +478,7 @@ namespace MCR.API.Services.Implementations
                 user.PhoneNumber = string.IsNullOrEmpty(user.PhoneNumber) ? "Não informado" : user.PhoneNumber;
                 user.EmailConfirmed = true;
                 user.PhoneNumberConfirmed = true;
+                user.MustChangePassword = true;
                 user.Id = Guid.NewGuid();
                 user.TwoFactorEnabled = true;
                 user.LockoutEnabled = true;
