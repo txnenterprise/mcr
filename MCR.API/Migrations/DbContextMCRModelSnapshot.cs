@@ -3877,9 +3877,15 @@ namespace MCR.API.Migrations
                     b.Property<decimal>("ParcelaSegurado")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("PremioSnapshotOrigem")
+                        .HasColumnType("text");
+
                     b.Property<string>("PremioTotal")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<decimal?>("PremioTotalSnapshot")
+                        .HasColumnType("numeric");
 
                     b.Property<string>("PropostaSeguradora")
                         .IsRequired()
@@ -3893,9 +3899,15 @@ namespace MCR.API.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<decimal?>("SubEstadualSnapshot")
+                        .HasColumnType("numeric");
+
                     b.Property<string>("SubFederal")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<decimal?>("SubFederalSnapshot")
+                        .HasColumnType("numeric");
 
                     b.ToTable("PropostasStatus", t =>
                         {

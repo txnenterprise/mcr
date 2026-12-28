@@ -174,6 +174,7 @@ namespace MCR.API.Services.Implementations
                 .Where(p => p.Ativo && !p.Excluido)
                 .Include(p => p.PropostasProdutos)
                     .ThenInclude(pp => pp.Seguradora)
+                .Include(p => p.PropostasStatus)
                 .Include(p => p.Cultura)
                 .Include(p => p.Safra)
                 .Include(p => p.Canal)
@@ -231,6 +232,26 @@ namespace MCR.API.Services.Implementations
             return premioTotal / lmiTotal * 100m;
         }
 
+        private static bool StatusUsaSnapshotAceite(string? status)
+        {
+            if (string.IsNullOrEmpty(status)) return false;
+            return status.StartsWith("Proposta aceita") || status == "Apólice emitida" || status.StartsWith("Endosso");
+        }
+
+        private static decimal PremioDashboard(PropostasEntity p)
+        {
+            if (StatusUsaSnapshotAceite(p.Status))
+            {
+                var aceite = p.PropostasStatus?
+                    .OfType<PropostaStatusAceitaEntity>()
+                    .Where(a => a.PremioTotalSnapshot.HasValue)
+                    .OrderByDescending(a => a.DataStatus)
+                    .FirstOrDefault();
+                if (aceite != null) return aceite.PremioTotalSnapshot!.Value;
+            }
+            return p.PropostasProdutos.Sum(pp => pp.PremioTotal);
+        }
+
         private Dictionary<string, StatusData> ProcessStatusData(List<PropostasEntity> propostas, string userLevel)
         {
             var statusData = new Dictionary<string, StatusData>();
@@ -242,7 +263,7 @@ namespace MCR.API.Services.Implementations
             {
                 var propostasStatus = statusGroup.Value;
                 var totalLMI = propostasStatus.Sum(p => p.PropostasProdutos.Sum(pp => pp.LMIProducaoTotal + pp.LMIReplantioTotal));
-                var totalPremio = propostasStatus.Sum(p => p.PropostasProdutos.Sum(pp => pp.PremioTotal));
+                var totalPremio = propostasStatus.Sum(PremioDashboard);
                 var totalArea = propostasStatus.Sum(p => p.AreaTotal);
 
                 statusData[statusGroup.Key] = new StatusData
@@ -390,6 +411,7 @@ namespace MCR.API.Services.Implementations
             var query = _context.Propostas
                 .Where(p => p.Ativo && !p.Excluido && sinistroStatus.Contains(p.Status))
                 .Include(p => p.PropostasProdutos).ThenInclude(pp => pp.Seguradora)
+                .Include(p => p.PropostasStatus)
                 .Include(p => p.Cultura).Include(p => p.Safra)
                 .Include(p => p.Canal).Include(p => p.PontoAtendimento).Include(p => p.Corretora)
                 .AsQueryable();
@@ -456,7 +478,7 @@ namespace MCR.API.Services.Implementations
         {
             var query = _context.Propostas
                 .Where(p => p.Ativo && !p.Excluido && p.Corretora != null)
-                .Include(p => p.PropostasProdutos).Include(p => p.Corretora)
+                .Include(p => p.PropostasProdutos).Include(p => p.PropostasStatus).Include(p => p.Corretora)
                 .AsQueryable();
 
             if (request.CorretoraIds.Any())
@@ -472,7 +494,7 @@ namespace MCR.API.Services.Implementations
                 {
                     Nome = g.Key.NomeFantasia,
                     TotalPropostas = g.Count(),
-                    TotalPremio = g.SelectMany(p => p.PropostasProdutos).Sum(pp => pp.PremioTotal),
+                    TotalPremio = g.Sum(PremioDashboard),
                     TotalArea = g.Sum(p => p.AreaTotal),
                     TotalLMI = g.SelectMany(p => p.PropostasProdutos).Sum(pp => pp.LMIProducaoTotal + pp.LMIReplantioTotal),
                     TaxaConversao = g.Count() > 0 ? (decimal)g.Count(p => p.Status == "Apólice emitida") / g.Count() * 100 : 0
@@ -525,7 +547,7 @@ namespace MCR.API.Services.Implementations
         {
             var query = _context.Propostas
                 .Where(p => p.Ativo && !p.Excluido)
-                .Include(p => p.PropostasProdutos)
+                .Include(p => p.PropostasProdutos).Include(p => p.PropostasStatus)
                 .Include(p => p.PontoAtendimento)
                 .AsQueryable();
 
@@ -568,7 +590,7 @@ namespace MCR.API.Services.Implementations
                 .Select(g =>
                 {
                     var lmi = g.Sum(p => p.PropostasProdutos.Sum(pp => pp.LMIProducaoTotal + pp.LMIReplantioTotal));
-                    var premio = g.Sum(p => p.PropostasProdutos.Sum(pp => pp.PremioTotal));
+                    var premio = g.Sum(PremioDashboard);
                     var contratadas = g.Count(Contratada);
                     return new PaResumoDTO
                     {

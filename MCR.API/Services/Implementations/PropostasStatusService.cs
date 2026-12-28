@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MCR.API.Entities;
+using MCR.API.Helpers;
 using MCR.API.Propostas.Domain.DTO;
 using MCR.API.Repository;
 using MCR.API.Services.Interfaces;
@@ -294,6 +295,24 @@ public class PropostasStatusService : IPropostasStatusService
                 case "Proposta aceita":
                 case "Proposta aceita → Devolutiva da Seguradora":
                     if (model.AceitaDTO == null) return (false, "Dados da proposta aceita são obrigatórios.");
+
+                    var premioSnapshot = PremioTotalParser.Parse(model.AceitaDTO.PremioTotal);
+                    if (premioSnapshot == null || premioSnapshot.Value <= 0)
+                        return (false, "Prêmio total é obrigatório e deve ser um valor válido maior que zero para aceitar a proposta.");
+
+                    var aceiteAnterior = await _context.PropostaStatusAceita
+                        .Where(x => x.PropostaId == model.PropostaId && x.PremioTotalSnapshot != null)
+                        .OrderByDescending(x => x.DataStatus)
+                        .FirstOrDefaultAsync();
+                    var premioSnapshotFinal = premioSnapshot.Value;
+                    var premioSnapshotOrigem = PremioSnapshotOrigem.Digitado;
+                    if (aceiteAnterior != null)
+                    {
+                        if (aceiteAnterior.PremioTotalSnapshot!.Value != premioSnapshotFinal)
+                            return (false, "O prêmio do aceite já está registrado e não pode ser alterado.");
+                        premioSnapshotOrigem = aceiteAnterior.PremioSnapshotOrigem ?? PremioSnapshotOrigem.Digitado;
+                    }
+
                     entityToSave = new PropostaStatusAceitaEntity
                     {
                         Id = baseEntity.Id, PropostaId = baseEntity.PropostaId, UsuarioId = baseEntity.UsuarioId,
@@ -304,6 +323,10 @@ public class PropostasStatusService : IPropostasStatusService
                         NumeroProposta = model.AceitaDTO.NumeroProposta ?? string.Empty,
                         LmiTotal = model.AceitaDTO.LmiTotal ?? string.Empty,
                         PremioTotal = model.AceitaDTO.PremioTotal ?? string.Empty,
+                        PremioTotalSnapshot = premioSnapshotFinal,
+                        PremioSnapshotOrigem = premioSnapshotOrigem,
+                        SubFederalSnapshot = PremioTotalParser.Parse(model.AceitaDTO.SubFederal),
+                        SubEstadualSnapshot = PremioTotalParser.Parse(model.AceitaDTO.SubEstadual),
                         SubFederal = model.AceitaDTO.SubFederal ?? string.Empty,
                         SubEstadual = model.AceitaDTO.SubEstadual ?? string.Empty,
                         ParcelaSegurado = model.AceitaDTO.ParcelaSegurado,

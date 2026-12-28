@@ -20,6 +20,7 @@ public class PropostasStatusAceitaDTO
     [StringLength(50, ErrorMessage = "LMI Total deve ter no máximo 50 caracteres")]
     public string LmiTotal { get; set; }
 
+    [Required(ErrorMessage = "Prêmio Total é obrigatório")]
     [DisplayName("Prêmio Total")]
     [StringLength(50, ErrorMessage = "Prêmio Total deve ter no máximo 50 caracteres")]
     public string PremioTotal { get; set; }

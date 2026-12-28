@@ -8,6 +8,10 @@ public class PropostaStatusAceitaEntity : PropostasStatusEntity
     public string NumeroProposta { get; set; }
     public string LmiTotal { get; set; }
     public string PremioTotal { get; set; }
+    public decimal? PremioTotalSnapshot { get; set; }
+    public string? PremioSnapshotOrigem { get; set; }
+    public decimal? SubFederalSnapshot { get; set; }
+    public decimal? SubEstadualSnapshot { get; set; }
     public string SubFederal { get; set; }
     public string SubEstadual { get; set; }
     public decimal ParcelaSegurado { get; set; }
