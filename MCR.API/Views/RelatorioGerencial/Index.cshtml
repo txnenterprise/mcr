@@ -24,7 +24,14 @@
             <select name="ano" class="form-select">
                 @for (var a = Model.Ano - 2; a <= Model.Ano + 2; a++)
                 {
-                    <option value="@a" @(a == Model.Ano ? "selected" : null)>@a</option>
+                    if (a == Model.Ano)
+                    {
+                        <option value="@a" selected>@a</option>
+                    }
+                    else
+                    {
+                        <option value="@a">@a</option>
+                    }
                 }
             </select>
         </div>
@@ -33,7 +40,14 @@
             <select name="trimestre" class="form-select">
                 @for (var tr = 1; tr <= 4; tr++)
                 {
-                    <option value="@tr" @(tr == Model.Trimestre ? "selected" : null)>@trº trimestre</option>
+                    if (tr == Model.Trimestre)
+                    {
+                        <option value="@tr" selected>@trº trimestre</option>
+                    }
+                    else
+                    {
+                        <option value="@tr">@trº trimestre</option>
+                    }
                 }
             </select>
         </div>
@@ -145,7 +159,14 @@
             <select name="trimestre" class="form-select">
                 @for (var tr = 1; tr <= 4; tr++)
                 {
-                    <option value="@tr" @(tr == Model.Trimestre ? "selected" : null)>@trº trimestre</option>
+                    if (tr == Model.Trimestre)
+                    {
+                        <option value="@tr" selected>@trº trimestre</option>
+                    }
+                    else
+                    {
+                        <option value="@tr">@trº trimestre</option>
+                    }
                 }
             </select>
         </div>

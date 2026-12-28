@@ -202,6 +202,7 @@ public class RelatorioGerencialService : IRelatorioGerencialService
             return (false, "Novo prêmio é obrigatório e deve ser um valor válido maior que zero.");
 
         var aceite = await _context.PropostaStatusAceita
+            .AsTracking()
             .FirstOrDefaultAsync(x => x.Id == aceiteStatusId);
         if (aceite == null)
             return (false, "Aceite não encontrado.");
