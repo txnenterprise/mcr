@@ -8,7 +8,7 @@ using MCR.API.Services.Interfaces;
 
 namespace MCR.API.Controllers
 {
-    [Authorize(Roles = "Administrador, Corretor")]
+    [Authorize(Roles = "Administrador, Corretor, Gestor do Canal")]
     public class ProdutosPageController : Controller
     {
         private readonly IProdutosService _produtosService;
